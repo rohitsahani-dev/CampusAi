@@ -1,0 +1,6 @@
+{
+  "name": "CAMPUS AI",
+  "description": "AI-powered education management platform for colleges and educational institutions — admissions CRM, grounded AI assistant, knowledge base, analytics, and workflow automations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
