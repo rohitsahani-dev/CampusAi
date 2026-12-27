@@ -146,6 +146,14 @@ export async function updateSessionInstitution(sessionId: string | undefined, in
   );
 }
 
+export function sanitizePermissionsForDemo(permissions: string[], isDemo: boolean): string[] {
+  if (!isDemo) return permissions;
+  return permissions.filter((p) => {
+    const normalized = p.trim().toLowerCase();
+    return normalized !== '*' && !normalized.startsWith('superadmin');
+  });
+}
+
 export function hasRolePermission(permissions: string[], requiredPermission: string): boolean {
   if (permissions.includes('*')) return true;
   if (permissions.includes(requiredPermission)) return true;
@@ -165,6 +173,7 @@ export interface AuthContext {
   institutionId: string;
   roleName: string;
   permissions: string[];
+  isDemo: boolean;
 }
 
 declare global {
@@ -315,10 +324,14 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
           status: string;
           email: string;
           full_name: string;
+          user_is_demo: boolean;
+          inst_is_demo: boolean;
         }>(
-          `SELECT m.institution_id, m.role_name, m.status, u.email, u.full_name
+          `SELECT m.institution_id, m.role_name, m.status, u.email, u.full_name,
+                  u.is_demo AS user_is_demo, i.is_demo AS inst_is_demo
            FROM memberships m
            JOIN users u ON u.id = m.user_id
+           JOIN institutions i ON i.id = m.institution_id
            WHERE m.user_id = $1 AND m.institution_id = $2 AND m.status = 'Active'`,
           [session.userId, targetInstId]
         );
@@ -338,6 +351,12 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       return res.status(403).json({ error: 'Access denied: you do not have active membership in this institution.' });
     }
     const { membership, rawPerms } = authLookup;
+    const isDemo = Boolean(membership.user_is_demo);
+    // Defense-in-depth: demo accounts may never access real (non-demo) institutions
+    if (isDemo && !membership.inst_is_demo) {
+      return res.status(403).json({ error: 'Demo accounts can only access demo institutions.' });
+    }
+
     let permissions: string[] = [];
     if (Array.isArray(rawPerms)) {
       permissions = rawPerms.map((p) => String(p));
@@ -348,6 +367,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
         permissions = [];
       }
     }
+    permissions = sanitizePermissionsForDemo(permissions, isDemo);
 
     req.auth = {
       sessionId: session.sessionId,
@@ -357,6 +377,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       institutionId: membership.institution_id,
       roleName: membership.role_name,
       permissions,
+      isDemo,
     };
 
     return next();

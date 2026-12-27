@@ -311,7 +311,12 @@ export class StreamCitationStripper {
 
 export class TtlLruCache<K, V> {
   private readonly store = new Map<K, { value: V; expiresAt: number }>();
-  constructor(private readonly maxEntries: number, private readonly defaultTtlMs: number) {}
+  private readonly maxEntries: number;
+  private readonly defaultTtlMs: number;
+  constructor(maxEntries: number, defaultTtlMs: number) {
+    this.maxEntries = maxEntries;
+    this.defaultTtlMs = defaultTtlMs;
+  }
 
   get(key: K): V | undefined {
     const entry = this.store.get(key);
@@ -365,11 +370,12 @@ export class RateLimitResultError extends Error {
 export class SlidingWindowRateLimiter {
   private readonly buckets = new Map<string, number[]>();
   private readonly timer: ReturnType<typeof setInterval>;
+  private readonly maxRequests: number;
+  private readonly windowMs: number;
 
-  constructor(
-    private readonly maxRequests: number,
-    private readonly windowMs: number
-  ) {
+  constructor(maxRequests: number, windowMs: number) {
+    this.maxRequests = maxRequests;
+    this.windowMs = windowMs;
     this.timer = setInterval(() => this.evictStale(), Math.max(30_000, windowMs));
     this.timer.unref?.();
   }
@@ -434,11 +440,15 @@ export class BoundedSemaphore {
     timer: ReturnType<typeof setTimeout>;
   }> = [];
 
-  constructor(
-    private readonly maxConcurrency: number,
-    private readonly maxQueue: number,
-    private readonly waitTimeoutMs: number
-  ) {}
+  private readonly maxConcurrency: number;
+  private readonly maxQueue: number;
+  private readonly waitTimeoutMs: number;
+
+  constructor(maxConcurrency: number, maxQueue: number, waitTimeoutMs: number) {
+    this.maxConcurrency = maxConcurrency;
+    this.maxQueue = maxQueue;
+    this.waitTimeoutMs = waitTimeoutMs;
+  }
 
   async run<T>(fn: () => Promise<T>): Promise<T> {
     await this.acquire();

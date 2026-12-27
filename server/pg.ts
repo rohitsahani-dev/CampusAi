@@ -62,14 +62,21 @@ export function validateRuntimeEnv(): void {
   }
 }
 
+function resolvePoolMax(): number {
+  const configured = Number(process.env.PG_POOL_MAX);
+  if (Number.isFinite(configured) && configured > 0) return configured;
+  return process.env.VERCEL ? 5 : 20;
+}
+
 export function getPool(): pg.Pool {
   if (!poolInstance) {
     const connectionString = getRequiredDatabaseUrl(false);
+    const isServerless = Boolean(process.env.VERCEL);
     poolInstance = new Pool({
       connectionString,
       ssl: resolveSslConfig(connectionString),
-      max: Number(process.env.PG_POOL_MAX) || 20,
-      idleTimeoutMillis: 30_000,
+      max: resolvePoolMax(),
+      idleTimeoutMillis: isServerless ? 10_000 : 30_000,
       connectionTimeoutMillis: 8_000,
       statement_timeout: 15_000,
       keepAlive: true,
@@ -84,14 +91,15 @@ export function getPool(): pg.Pool {
 }
 
 export function getPoolStats() {
+  const max = resolvePoolMax();
   if (!poolInstance) {
-    return { totalCount: 0, idleCount: 0, waitingCount: 0, max: Number(process.env.PG_POOL_MAX) || 20 };
+    return { totalCount: 0, idleCount: 0, waitingCount: 0, max };
   }
   return {
     totalCount: poolInstance.totalCount,
     idleCount: poolInstance.idleCount,
     waitingCount: poolInstance.waitingCount,
-    max: Number(process.env.PG_POOL_MAX) || 20,
+    max,
   };
 }
 
@@ -164,21 +172,39 @@ export async function checkDatabaseHealth(): Promise<{
   latencyMs: number;
   pgVersion?: string;
   hasVector?: boolean;
+  isCampusAppRole?: boolean;
+  isRestrictedRole?: boolean;
+  rlsEnforced?: boolean;
   error?: string;
 }> {
   const startedAt = Date.now();
   try {
-    const res = await query<{ version: string; has_vector: boolean }>(`
+    const res = await query<{
+      version: string;
+      has_vector: boolean;
+      is_campus_app: boolean;
+      is_restricted_role: boolean;
+    }>(`
       SELECT
         version() AS version,
-        EXISTS(SELECT 1 FROM pg_extension WHERE extname = 'vector') AS has_vector
+        EXISTS(SELECT 1 FROM pg_extension WHERE extname = 'vector') AS has_vector,
+        (current_user = 'campus_app') AS is_campus_app,
+        COALESCE(
+          (SELECT (NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreatedb AND NOT r.rolcreaterole)
+           FROM pg_roles r WHERE r.rolname = current_user),
+          false
+        ) AS is_restricted_role
     `);
     const row = res.rows[0];
+    const isRestricted = Boolean(row?.is_restricted_role);
     return {
       ok: true,
       latencyMs: Date.now() - startedAt,
       pgVersion: row?.version?.split(' ').slice(0, 2).join(' '),
       hasVector: Boolean(row?.has_vector),
+      isCampusAppRole: Boolean(row?.is_campus_app),
+      isRestrictedRole: isRestricted,
+      rlsEnforced: isRestricted,
     };
   } catch (err) {
     return {

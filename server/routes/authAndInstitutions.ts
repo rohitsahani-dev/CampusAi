@@ -24,6 +24,7 @@ import {
   requireAuth,
   extractTokenFromRequest,
   verifySessionToken,
+  sanitizePermissionsForDemo,
 } from '../auth.ts';
 import { invalidateInstitutionAiCache } from '../ai.ts';
 
@@ -86,6 +87,7 @@ async function getUserAuthBundle(userId: string, activeInstitutionId: string) {
          FROM memberships m
          JOIN institutions i ON i.id = m.institution_id
          WHERE m.user_id = $1 AND m.status = 'Active'
+           ${user.is_demo ? 'AND i.is_demo = TRUE' : ''}
          ORDER BY i.created_at ASC`,
         [userId]
       ),
@@ -109,6 +111,11 @@ async function getUserAuthBundle(userId: string, activeInstitutionId: string) {
     { institutionId: activeMem.institution_id }
   );
 
+  const permissions = sanitizePermissionsForDemo(
+    parseJsonArray(roleRes.rows[0]?.permissions),
+    Boolean(user.is_demo)
+  );
+
   return {
     user: {
       id: user.id,
@@ -120,7 +127,7 @@ async function getUserAuthBundle(userId: string, activeInstitutionId: string) {
     activeInstitution: serializeInstitution(instRes.rows[0]),
     memberships,
     roleName: activeMem.role_name,
-    permissions: parseJsonArray(roleRes.rows[0]?.permissions),
+    permissions,
   };
 }
 
@@ -367,7 +374,11 @@ router.post(
     const memRes = await withClient(
       (client) =>
         client.query<{ institution_id: string }>(
-          `SELECT institution_id FROM memberships WHERE user_id = $1 AND status = 'Active' ORDER BY created_at ASC LIMIT 1`,
+          `SELECT m.institution_id
+           FROM memberships m
+           JOIN institutions i ON i.id = m.institution_id
+           WHERE m.user_id = $1 AND m.status = 'Active' AND i.is_demo = TRUE
+           ORDER BY m.created_at ASC LIMIT 1`,
           [demoUser.id]
         ),
       { userId: demoUser.id }
@@ -523,6 +534,11 @@ router.post(
   '/institutions',
   requireAuth,
   asyncHandler(async (req, res) => {
+    if (req.auth!.isDemo) {
+      return res.status(403).json({
+        error: 'Demo accounts cannot create real institutions. Please sign up for a personal account.',
+      });
+    }
     const { name, type, website, contactEmail, address, availablePrograms } = req.body || {};
     const cleanName = typeof name === 'string' ? name.trim() : '';
     if (!cleanName || cleanName.length < 2) {
@@ -594,14 +610,22 @@ router.post(
     const memRes = await withClient(
       (client) =>
         client.query<{ institution_id: string }>(
-          `SELECT institution_id FROM memberships WHERE user_id = $1 AND institution_id = $2 AND status = 'Active'`,
+          `SELECT m.institution_id
+           FROM memberships m
+           JOIN institutions i ON i.id = m.institution_id
+           WHERE m.user_id = $1 AND m.institution_id = $2 AND m.status = 'Active'
+             ${req.auth!.isDemo ? 'AND i.is_demo = TRUE' : ''}`,
           [req.auth!.userId, institutionId.trim()]
         ),
       { userId: req.auth!.userId }
     );
     const membership = memRes.rows[0];
     if (!membership) {
-      return res.status(403).json({ error: 'You are not authorized to access this institution.' });
+      return res.status(403).json({
+        error: req.auth!.isDemo
+          ? 'Demo accounts can only switch between demo institutions.'
+          : 'You are not authorized to access this institution.',
+      });
     }
 
     await updateSessionInstitution(req.auth!.sessionId, membership.institution_id);

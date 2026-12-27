@@ -8,6 +8,7 @@ import {
   signSessionToken,
   verifySessionToken,
   hasRolePermission,
+  sanitizePermissionsForDemo,
 } from './auth';
 
 test('hashPassword and verifyPassword securely validate matching passwords and reject wrong ones', () => {
@@ -64,3 +65,17 @@ test('hasRolePermission enforces RBAC write-implies-read and denies unauthorized
   assert.equal(hasRolePermission(facultyPerms, 'inquiries:write'), false);
   assert.equal(hasRolePermission(facultyPerms, 'team:write'), false);
 });
+
+test('sanitizePermissionsForDemo strips wildcard and superadmin permissions for demo users', () => {
+  const input = ['*', 'superadmin:all', 'SuperAdmin:Manage', 'overview:read', 'ai:chat', 'inquiries:read'];
+  const demoPerms = sanitizePermissionsForDemo(input, true);
+  assert.deepEqual(demoPerms, ['overview:read', 'ai:chat', 'inquiries:read']);
+  assert.equal(hasRolePermission(demoPerms, 'settings:write'), false);
+  assert.equal(hasRolePermission(demoPerms, 'superadmin:all'), false);
+  assert.equal(hasRolePermission(demoPerms, 'ai:chat'), true);
+
+  const realPerms = sanitizePermissionsForDemo(input, false);
+  assert.deepEqual(realPerms, input);
+  assert.equal(hasRolePermission(realPerms, 'settings:write'), true);
+});
+
