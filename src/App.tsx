@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { SpeedInsights } from '@vercel/speed-insights/react';
 import { AppShell } from './components/layout/AppShell';
 import { LandingPage } from './pages/LandingPage';
 import { AuthPages } from './pages/AuthPages';
@@ -196,9 +197,12 @@ export default function App() {
 
   if (booting) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#FAFAF8] dark:bg-[#0F100F] text-xs text-[#777B78]">
-        Loading CAMPUS AI...
-      </div>
+      <>
+        <div className="min-h-screen flex items-center justify-center bg-[#FAFAF8] dark:bg-[#0F100F] text-xs text-[#777B78]">
+          Loading CAMPUS AI...
+        </div>
+        <SpeedInsights />
+      </>
     );
   }
 
@@ -206,61 +210,73 @@ export default function App() {
   if (route === 'public-widget') {
     const targetSlug = widgetSlugOverride || institution?.slug || 'biratnagar-international-college';
     return (
-      <PublicWidgetPage
-        slug={targetSlug}
-        onNavigate={(r) => {
-          setWidgetSlugOverride(null);
-          navigateTo(r);
-        }}
-        isAuthenticated={Boolean(user && institution)}
-      />
+      <>
+        <PublicWidgetPage
+          slug={targetSlug}
+          onNavigate={(r) => {
+            setWidgetSlugOverride(null);
+            navigateTo(r);
+          }}
+          isAuthenticated={Boolean(user && institution)}
+        />
+        <SpeedInsights />
+      </>
     );
   }
 
   // Public Landing Page
   if (route === 'landing') {
     return (
-      <LandingPage
-        onNavigate={navigateTo}
-        onDemoLogin={handleDemoLogin}
-        isAuthenticated={Boolean(user && institution)}
-        darkMode={darkMode}
-        onToggleDark={() => setDarkMode((p) => !p)}
-      />
+      <>
+        <LandingPage
+          onNavigate={navigateTo}
+          onDemoLogin={handleDemoLogin}
+          isAuthenticated={Boolean(user && institution)}
+          darkMode={darkMode}
+          onToggleDark={() => setDarkMode((p) => !p)}
+        />
+        <SpeedInsights />
+      </>
     );
   }
 
   // Auth Pages
   if (route === 'signin' || route === 'signup' || route === 'forgot-password') {
     return (
-      <AuthPages
-        mode={route}
-        initialInviteToken={initialInviteToken || undefined}
-        onNavigate={(r) => {
-          if (r !== 'signup') setInitialInviteToken(null);
-          navigateTo(r);
-        }}
-        onAuthSuccess={(bundle) => {
-          setInitialInviteToken(null);
-          if (typeof window !== 'undefined' && window.location.search.includes('invite=')) {
-            window.history.replaceState(null, '', window.location.pathname + '#overview');
-          }
-          applyAuthBundle(bundle as AuthBundle, 'overview');
-        }}
-        onDemoLogin={handleDemoLogin}
-      />
+      <>
+        <AuthPages
+          mode={route}
+          initialInviteToken={initialInviteToken || undefined}
+          onNavigate={(r) => {
+            if (r !== 'signup') setInitialInviteToken(null);
+            navigateTo(r);
+          }}
+          onAuthSuccess={(bundle) => {
+            setInitialInviteToken(null);
+            if (typeof window !== 'undefined' && window.location.search.includes('invite=')) {
+              window.history.replaceState(null, '', window.location.pathname + '#overview');
+            }
+            applyAuthBundle(bundle as AuthBundle, 'overview');
+          }}
+          onDemoLogin={handleDemoLogin}
+        />
+        <SpeedInsights />
+      </>
     );
   }
 
   // Protected App Shell
   if (!user || !institution) {
     return (
-      <AuthPages
-        mode="signin"
-        onNavigate={navigateTo}
-        onAuthSuccess={(bundle) => applyAuthBundle(bundle as AuthBundle, 'overview')}
-        onDemoLogin={handleDemoLogin}
-      />
+      <>
+        <AuthPages
+          mode="signin"
+          onNavigate={navigateTo}
+          onAuthSuccess={(bundle) => applyAuthBundle(bundle as AuthBundle, 'overview')}
+          onDemoLogin={handleDemoLogin}
+        />
+        <SpeedInsights />
+      </>
     );
   }
 
@@ -359,6 +375,7 @@ export default function App() {
           onNavigate={navigateTo}
         />
       )}
+      <SpeedInsights />
     </AppShell>
   );
 }
