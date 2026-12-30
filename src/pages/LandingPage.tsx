@@ -105,13 +105,13 @@ export function LandingPage({
   };
 
   return (
-    <div className="min-h-screen bg-[#FAFAF8] dark:bg-[#0F100F] text-[#171817] dark:text-[#F5F6F3]">
+    <div className="min-h-screen bg-[#F7F8F6] dark:bg-[#0B0C0D] text-[#141615] dark:text-[#F3F4F2] overflow-x-hidden">
       {/* Subtle Ambient Aura */}
       <div
-        className="pointer-events-none fixed inset-x-0 top-0 h-[520px] opacity-40 dark:opacity-20"
+        className="pointer-events-none fixed inset-x-0 top-0 h-[480px] opacity-30 dark:opacity-15"
         style={{
           background:
-            'radial-gradient(ellipse 65% 55% at 75% 15%, rgba(183,243,87,0.38), transparent 70%), radial-gradient(ellipse 50% 45% at 88% 45%, rgba(139,124,246,0.22), transparent 70%)',
+            'radial-gradient(ellipse 65% 55% at 75% 15%, rgba(183,243,87,0.28), transparent 70%), radial-gradient(ellipse 50% 45% at 88% 45%, rgba(149,136,250,0.18), transparent 70%)',
         }}
         aria-hidden="true"
       />
@@ -411,16 +411,26 @@ export function LandingPage({
           </div>
 
           <div className="lg:col-span-4">
-            <div className="p-6 rounded-2xl bg-[#171817] text-white space-y-4">
-              <h3 className="font-display text-lg font-bold leading-snug">
-                Make your institution ready for the future.
-              </h3>
-              <p className="text-xs text-neutral-300">
-                Launch your college’s isolated AI workspace in under two minutes.
-              </p>
-              <Button variant="lime" size="md" onClick={() => onNavigate('signup')} className="rounded-full">
-                Start Building Smarter <ArrowRight className="w-4 h-4" />
-              </Button>
+            <div className="relative rounded-2xl overflow-hidden border border-[#262A2D] bg-[#131517] text-white min-h-[220px] flex flex-col justify-end">
+              <img
+                src="/src/assets/images/landing_library_collaboration_1798378730214.jpg"
+                alt="Higher education students collaborating with laptops in a modern library"
+                referrerPolicy="no-referrer"
+                loading="lazy"
+                className="absolute inset-0 w-full h-full object-cover opacity-50"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0B0C0D] via-[#0B0C0D]/75 to-transparent" />
+              <div className="relative z-10 p-6 space-y-3">
+                <h3 className="font-display text-lg font-bold leading-snug">
+                  Make your institution ready for the future.
+                </h3>
+                <p className="text-xs text-[#C5C9C6]">
+                  Launch your college’s isolated AI workspace in under two minutes.
+                </p>
+                <Button variant="lime" size="md" onClick={() => onNavigate('signup')} className="rounded-full">
+                  Start Building Smarter <ArrowRight className="w-4 h-4" />
+                </Button>
+              </div>
             </div>
           </div>
         </div>

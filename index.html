@@ -1,8 +1,15 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      try {
+        var t = window.localStorage.getItem('campus_ai_theme');
+        if (t === 'light') document.documentElement.classList.remove('dark');
+        else document.documentElement.classList.add('dark');
+      } catch (e) {}
+    </script>
     <title>CAMPUS AI — Smarter Operating System for Education</title>
     <meta
       name="description"
@@ -22,7 +29,7 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-[#FAFAF8] text-[#171817] antialiased selection:bg-[#B7F357]/60 selection:text-[#171817]">
+  <body class="bg-[#F7F8F6] dark:bg-[#0B0C0D] text-[#141615] dark:text-[#F3F4F2] antialiased selection:bg-[#B7F357]/60 selection:text-[#141615]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

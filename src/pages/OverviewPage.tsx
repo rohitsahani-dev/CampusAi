@@ -24,9 +24,12 @@ import {
   Cell,
 } from 'recharts';
 import { Button, Card, KpiCard } from '../components/ui/Primitives';
+import { InstitutionLogo } from '../components/ui/InstitutionAvatar';
 import { apiRequest } from '../services/api';
 import type { AppRoute, Institution, UserProfile } from '../types';
 import { formatRelativeTime } from '../utils/format';
+
+const DEFAULT_INSTITUTION_COVER = '/src/assets/images/institution_cover_default_1798378722100.jpg';
 
 interface OverviewResponse {
   kpis: {
@@ -83,43 +86,71 @@ export function OverviewPage({
   }, [institution.id, days]);
 
   const firstName = user.fullName.split(' ')[0] || 'there';
+  const hasCustomBanner = Boolean(institution.banner_url);
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl lg:text-[26px] font-bold tracking-tight">
-            Good morning, {firstName}!
-          </h1>
-          <p className="text-xs text-[#777B78] dark:text-[#9CA09C] mt-0.5">
-            Here’s what’s happening at {institution.name} today.
-            {data?.kpis.hasDemoData && (
-              <span className="ml-1.5 text-[#65A30D] dark:text-[#B7F357] font-medium">
-                · Includes seeded demo records
-              </span>
-            )}
-          </p>
-        </div>
+      {/* Institution Header Banner */}
+      <div className="relative rounded-2xl overflow-hidden border border-[#E3E6E1] dark:border-[#262A2D] bg-[#131517]">
+        <img
+          src={institution.banner_url || DEFAULT_INSTITUTION_COVER}
+          alt={hasCustomBanner ? `${institution.name} banner` : 'Illustrative modern university campus'}
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover opacity-35 dark:opacity-30"
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#0B0C0D]/92 via-[#0B0C0D]/75 to-[#0B0C0D]/45" />
 
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#E9EAE6] dark:border-[#2A2C29] bg-white dark:bg-[#171817] text-xs font-medium">
-            <Calendar className="w-3.5 h-3.5 text-[#777B78]" />
-            <select
-              aria-label="Overview date range"
-              value={days}
-              onChange={(e) => setDays(Number(e.target.value))}
-              className="bg-transparent focus:outline-none cursor-pointer"
-            >
-              <option value={7}>Last 7 Days</option>
-              <option value={30}>Last 30 Days</option>
-              <option value={90}>Last 90 Days</option>
-            </select>
+        <div className="relative z-10 p-4 sm:p-5 lg:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <InstitutionLogo
+              src={institution.logo_url}
+              name={institution.name}
+              size="lg"
+              className="border-white/20 bg-[#1B1E21]/90 text-[#F3F4F2]"
+            />
+            <div className="min-w-0">
+              <h1 className="font-display text-xl sm:text-2xl lg:text-[26px] font-bold tracking-tight text-white truncate">
+                Good morning, {firstName}!
+              </h1>
+              <p className="text-xs text-[#C5C9C6] mt-0.5 leading-snug">
+                {institution.name}
+                {data?.kpis.hasDemoData && (
+                  <span className="ml-1.5 text-[#B7F357] font-medium">
+                    · Seeded demo records
+                  </span>
+                )}
+              </p>
+              {!hasCustomBanner && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('settings')}
+                  className="text-[10.5px] text-[#98A09C] hover:text-white mt-0.5 cursor-pointer transition-colors"
+                >
+                  Illustrative campus cover · Upload institution logo & banner in Settings
+                </button>
+              )}
+            </div>
           </div>
-          <Button variant="primary" size="sm" onClick={() => onNavigate('ai-assistant')}>
-            <Sparkles className="w-3.5 h-3.5" />
-            Ask AI Assistant
-          </Button>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-white/15 bg-[#131517]/90 text-white text-xs font-medium">
+              <Calendar className="w-3.5 h-3.5 text-[#C5C9C6]" />
+              <select
+                aria-label="Overview date range"
+                value={days}
+                onChange={(e) => setDays(Number(e.target.value))}
+                className="bg-transparent focus:outline-none cursor-pointer [&>option]:bg-[#131517] [&>option]:text-white"
+              >
+                <option value={7}>Last 7 Days</option>
+                <option value={30}>Last 30 Days</option>
+                <option value={90}>Last 90 Days</option>
+              </select>
+            </div>
+            <Button variant="lime" size="sm" onClick={() => onNavigate('ai-assistant')}>
+              <Sparkles className="w-3.5 h-3.5" />
+              Ask AI Assistant
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -206,7 +237,7 @@ export function OverviewPage({
                         <stop offset="95%" stopColor="#B7F357" stopOpacity={0.02} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E9EAE6" vertical={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148, 163, 184, 0.16)" vertical={false} />
                     <XAxis
                       dataKey="date"
                       tick={{ fontSize: 11, fill: '#777B78' }}

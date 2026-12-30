@@ -15,6 +15,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { BrandLogo, Button, Card, Modal } from '../components/ui/Primitives';
+import { InstitutionLogo } from '../components/ui/InstitutionAvatar';
 import { apiRequest, streamSsePost } from '../services/api';
 import type { AppRoute, Citation, Institution } from '../types';
 
@@ -22,6 +23,7 @@ interface PublicWidgetConfig {
   institutionName: string;
   slug: string;
   website: string;
+  logoUrl?: string;
   assistantName: string;
   welcomeMessage: string;
   primaryColor: string;
@@ -245,21 +247,25 @@ export function EmbeddedStudentWidget({
 
   return (
     <div
-      className={`bg-white dark:bg-[#171817] border border-[#E9EAE6] dark:border-[#2A2C29] rounded-2xl shadow-xl overflow-hidden flex flex-col ${
-        compactMobile ? 'w-[340px] h-[540px]' : 'w-full max-w-[440px] h-[560px]'
+      className={`bg-white dark:bg-[#131517] border border-[#E3E6E1] dark:border-[#262A2D] rounded-2xl shadow-xl overflow-hidden flex flex-col ${
+        compactMobile ? 'w-[340px] max-w-full h-[540px]' : 'w-full max-w-[440px] h-[560px]'
       }`}
     >
       {/* Widget Header */}
-      <div className="px-4 py-3 border-b border-[#E9EAE6] dark:border-[#2A2C29] flex items-center justify-between gap-2 bg-white dark:bg-[#171817]">
+      <div className="px-4 py-3 border-b border-[#E3E6E1] dark:border-[#262A2D] flex items-center justify-between gap-2 bg-white dark:bg-[#131517]">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold shrink-0"
-            style={{ backgroundColor: config.primaryColor, color: config.accentColor }}
-          >
-            {config.institutionName.slice(0, 2).toUpperCase()}
-          </div>
+          {config.logoUrl ? (
+            <InstitutionLogo src={config.logoUrl} name={config.institutionName} size="md" />
+          ) : (
+            <div
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold shrink-0"
+              style={{ backgroundColor: config.primaryColor, color: config.accentColor }}
+            >
+              {config.institutionName.slice(0, 2).toUpperCase()}
+            </div>
+          )}
           <div className="min-w-0">
-            <p className="text-xs font-bold text-[#171817] dark:text-[#F5F6F3] truncate">{config.assistantName}</p>
+            <p className="text-xs font-bold text-[#141615] dark:text-[#F3F4F2] truncate">{config.assistantName}</p>
             <p className="text-[11px] text-emerald-700 dark:text-emerald-400 truncate">
               Online · Answers from college documents
             </p>
@@ -729,20 +735,25 @@ export function PublicWidgetPage({
   }, [slug]);
 
   return (
-    <div className="min-h-screen bg-[#FAFAF8] dark:bg-[#0F100F] text-[#171817] dark:text-[#F5F6F3]">
-      <header className="border-b border-[#E9EAE6] dark:border-[#2A2C29] bg-white dark:bg-[#171817]">
+    <div className="min-h-screen bg-[#F7F8F6] dark:bg-[#0B0C0D] text-[#141615] dark:text-[#F3F4F2]">
+      <header className="border-b border-[#E3E6E1] dark:border-[#262A2D] bg-white dark:bg-[#131517]">
         <div className="max-w-[1200px] mx-auto px-5 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => onNavigate(isAuthenticated ? 'widget-studio' : 'landing')}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#777B78] hover:text-[#171817] dark:hover:text-[#F5F6F3] cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#626764] dark:text-[#98A09C] hover:text-[#141615] dark:hover:text-[#F3F4F2] cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               {isAuthenticated ? 'Back to Studio' : 'CAMPUS AI Home'}
             </button>
-            <span className="text-[#E9EAE6]">|</span>
-            <span className="font-display text-sm font-bold">{info?.institutionName || 'Institution Portal'}</span>
+            <span className="text-[#E3E6E1] dark:text-[#262A2D]">|</span>
+            <div className="flex items-center gap-2 min-w-0">
+              {info?.logoUrl && (
+                <InstitutionLogo src={info.logoUrl} name={info.institutionName} size="xs" />
+              )}
+              <span className="font-display text-sm font-bold truncate">{info?.institutionName || 'Institution Portal'}</span>
+            </div>
           </div>
           <BrandLogo compact />
         </div>

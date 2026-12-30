@@ -146,6 +146,7 @@ export function createExpressApp(): CreateAppResult {
         hasDatabaseUrlUnpooled: Boolean(process.env.DATABASE_URL_UNPOOLED?.trim()),
         hasSessionSecret: Boolean(process.env.SESSION_SECRET?.trim() && process.env.SESSION_SECRET.trim().length >= 32),
         hasGeminiKey: Boolean(process.env.GEMINI_API_KEY?.trim() && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
+        hasBlobStorage: Boolean(process.env.BLOB_READ_WRITE_TOKEN?.trim()),
         allowDemoLogin: process.env.ALLOW_DEMO_LOGIN || 'unset',
       },
       dbLatencyMs: dbHealth.latencyMs,

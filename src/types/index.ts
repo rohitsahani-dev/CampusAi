@@ -16,12 +16,42 @@ export type AppRoute =
   | 'widget-studio'
   | 'public-widget';
 
+export interface UserNotificationPrefs {
+  email: boolean;
+  inApp: boolean;
+  announcements: boolean;
+  assignments: boolean;
+  aiSystem: boolean;
+}
+
+export interface UserPreferences {
+  defaultRoute?: AppRoute;
+  sidebarCollapsed?: boolean;
+  timezone?: string;
+  dateFormat?: 'YYYY-MM-DD' | 'DD/MM/YYYY' | 'MM/DD/YYYY';
+  language?: 'en' | 'en-ne' | 'ne';
+  notifications?: Partial<UserNotificationPrefs>;
+}
+
 export interface UserProfile {
   id: string;
   email: string;
   fullName: string;
+  phone?: string;
   avatarUrl?: string;
+  themePreference?: 'dark' | 'light';
+  themeOnboardingCompleted?: boolean;
+  preferences?: UserPreferences;
   isDemo: boolean;
+}
+
+export interface ActiveSessionSummary {
+  id: string;
+  active_institution_id: string;
+  institution_name: string;
+  created_at: string;
+  expires_at: string;
+  isCurrent: boolean;
 }
 
 export interface Institution {
@@ -35,6 +65,7 @@ export interface Institution {
   address: string;
   description: string;
   logo_url?: string;
+  banner_url?: string;
   primary_color: string;
   accent_color: string;
   secondary_color: string;
@@ -71,6 +102,7 @@ export interface MembershipSummary {
   institution_name: string;
   institution_slug: string;
   institution_type: string;
+  institution_logo_url?: string;
 }
 
 export interface Inquiry {

@@ -1691,7 +1691,7 @@ router.get(
   '/public/widget/:slug',
   asyncHandler(async (req, res) => {
     const instRes = await query<Record<string, unknown>>(
-      `SELECT id, name, slug, website, primary_color, accent_color, secondary_color,
+      `SELECT id, name, slug, website, logo_url, primary_color, accent_color, secondary_color,
               welcome_message, assistant_name, human_escalation, enable_citations,
               widget_position, widget_suggested_questions, allowed_domains, academic_year, admission_status
        FROM institutions WHERE slug = $1`,
@@ -1706,6 +1706,7 @@ router.get(
         institutionName: inst.name,
         slug: inst.slug,
         website: inst.website,
+        logoUrl: typeof inst.logo_url === 'string' ? inst.logo_url : '',
         assistantName: inst.assistant_name,
         welcomeMessage: inst.welcome_message,
         primaryColor: inst.primary_color,

@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import multer from 'multer';
+import { put as blobPut, del as blobDel } from '@vercel/blob';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import {
   query,
@@ -27,8 +29,64 @@ import {
   sanitizePermissionsForDemo,
 } from '../auth.ts';
 import { invalidateInstitutionAiCache } from '../ai.ts';
+import {
+  MAX_IMAGE_BYTES,
+  validateImageUpload,
+  buildSafeMediaPath,
+  validateExternalImageUrl,
+  isBlobStorageConfigured,
+  isVercelBlobUrl,
+} from '../media.ts';
 
 const router = Router();
+
+const imageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_IMAGE_BYTES, files: 1 },
+});
+
+const ALLOWED_DEFAULT_ROUTES = new Set([
+  'overview',
+  'ai-assistant',
+  'inquiries',
+  'students',
+  'knowledge',
+  'analytics',
+  'automations',
+  'team',
+  'settings',
+  'widget-studio',
+]);
+
+function sanitizeUserPreferences(raw: unknown): Record<string, unknown> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const src = raw as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  if (typeof src.defaultRoute === 'string' && ALLOWED_DEFAULT_ROUTES.has(src.defaultRoute)) {
+    out.defaultRoute = src.defaultRoute;
+  }
+  if (typeof src.sidebarCollapsed === 'boolean') {
+    out.sidebarCollapsed = src.sidebarCollapsed;
+  }
+  if (typeof src.timezone === 'string' && src.timezone.trim().length >= 2 && src.timezone.length <= 64) {
+    out.timezone = src.timezone.trim();
+  }
+  if (typeof src.dateFormat === 'string' && ['YYYY-MM-DD', 'DD/MM/YYYY', 'MM/DD/YYYY'].includes(src.dateFormat)) {
+    out.dateFormat = src.dateFormat;
+  }
+  if (typeof src.language === 'string' && ['en', 'en-ne', 'ne'].includes(src.language)) {
+    out.language = src.language;
+  }
+  if (src.notifications && typeof src.notifications === 'object' && !Array.isArray(src.notifications)) {
+    const n = src.notifications as Record<string, unknown>;
+    const cleanN: Record<string, boolean> = {};
+    for (const k of ['email', 'inApp', 'announcements', 'assignments', 'aiSystem']) {
+      if (typeof n[k] === 'boolean') cleanN[k] = n[k];
+    }
+    if (Object.keys(cleanN).length > 0) out.notifications = cleanN;
+  }
+  return out;
+}
 
 function asyncHandler(fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -64,9 +122,19 @@ async function getUserAuthBundle(userId: string, activeInstitutionId: string) {
     id: string;
     email: string;
     full_name: string;
+    phone?: string;
     avatar_url: string;
+    theme_preference?: string;
+    theme_onboarding_completed?: boolean;
+    preferences?: unknown;
     is_demo: boolean;
-  }>('SELECT id, email, full_name, avatar_url, is_demo FROM users WHERE id = $1', [userId]);
+  }>(
+    `SELECT id, email, full_name, phone, avatar_url, theme_preference,
+            theme_onboarding_completed, preferences, is_demo
+     FROM users
+     WHERE id = $1`,
+    [userId]
+  );
 
   const user = userRes.rows[0];
   if (!user) return null;
@@ -81,9 +149,11 @@ async function getUserAuthBundle(userId: string, activeInstitutionId: string) {
         institution_name: string;
         institution_slug: string;
         institution_type: string;
+        institution_logo_url: string;
       }>(
         `SELECT m.institution_id, m.role_name, m.department, m.status,
-                i.name AS institution_name, i.slug AS institution_slug, i.type AS institution_type
+                i.name AS institution_name, i.slug AS institution_slug,
+                i.type AS institution_type, COALESCE(i.logo_url, '') AS institution_logo_url
          FROM memberships m
          JOIN institutions i ON i.id = m.institution_id
          WHERE m.user_id = $1 AND m.status = 'Active'
@@ -121,7 +191,11 @@ async function getUserAuthBundle(userId: string, activeInstitutionId: string) {
       id: user.id,
       email: user.email,
       fullName: user.full_name,
-      avatarUrl: user.avatar_url,
+      phone: user.phone || '',
+      avatarUrl: user.avatar_url || '',
+      themePreference: user.theme_preference === 'light' ? 'light' : 'dark',
+      themeOnboardingCompleted: Boolean(user.theme_onboarding_completed),
+      preferences: sanitizeUserPreferences(user.preferences),
       isDemo: Boolean(user.is_demo),
     },
     activeInstitution: serializeInstitution(instRes.rows[0]),
@@ -678,6 +752,7 @@ router.get(
     const u = usageRes.rows[0];
     return res.json({
       institution: serializeInstitution(instRes.rows[0]),
+      storageConfigured: isBlobStorageConfigured(),
       usage: {
         total_requests: Number(u?.total_requests || 0),
         total_tokens: Number(u?.total_tokens || 0),
@@ -762,6 +837,13 @@ router.patch(
         if (key === 'widget_position' && !['bottom-right', 'bottom-left'].includes(rawVal)) continue;
         values.push(rawVal);
         updates.push(`${key} = $${values.length}`);
+      } else if ((key === 'logo_url' || key === 'banner_url') && typeof rawVal === 'string') {
+        const cleanUrl = validateExternalImageUrl(rawVal);
+        if (cleanUrl === null) {
+          return res.status(400).json({ error: `${key === 'logo_url' ? 'Logo' : 'Banner'} URL must be a valid HTTPS URL.` });
+        }
+        values.push(cleanUrl);
+        updates.push(`${key} = $${values.length}`);
       } else if (numberFields.has(key) && typeof rawVal === 'number' && Number.isFinite(rawVal)) {
         if (key === 'grounding_strictness') {
           values.push(Math.max(0, Math.min(1, rawVal)));
@@ -804,6 +886,322 @@ router.patch(
 
     invalidateInstitutionAiCache(req.auth!.institutionId);
     return res.json({ institution: serializeInstitution(updated) });
+  })
+);
+
+// Institution Logo / Banner persistent upload (Vercel Blob; zero local temp files / zero DB binaries)
+router.post(
+  '/institutions/current/media',
+  requireAuth,
+  imageUpload.single('file'),
+  asyncHandler(async (req, res) => {
+    if (!req.auth!.permissions.includes('*') && !req.auth!.permissions.includes('settings:write')) {
+      return res.status(403).json({
+        error: `Insufficient permissions (settings:write required for role ${req.auth!.roleName}).`,
+      });
+    }
+    const kind = req.body?.kind === 'banner' ? 'banner' : 'logo';
+    const check = validateImageUpload(req.file?.buffer);
+    if (!check.ok) {
+      return res.status(400).json({ error: check.error });
+    }
+    if (!isBlobStorageConfigured()) {
+      return res.status(503).json({
+        error: 'Persistent image storage (Vercel Blob) is not configured yet. Connect a Vercel Blob store and set BLOB_READ_WRITE_TOKEN in your environment variables.',
+        code: 'STORAGE_NOT_CONFIGURED',
+      });
+    }
+
+    const instId = req.auth!.institutionId;
+    const column = kind === 'banner' ? 'banner_url' : 'logo_url';
+
+    const prevRes = await query<Record<string, string>>(
+      `SELECT ${column} AS url FROM institutions WHERE id = $1`,
+      [instId]
+    );
+    const prevUrl = prevRes.rows[0]?.url || '';
+
+    const storagePath = buildSafeMediaPath('institutions', instId, kind, check.format.extension);
+    const uploaded = await blobPut(storagePath, req.file!.buffer, {
+      access: 'public',
+      contentType: check.format.mimeType,
+      addRandomSuffix: false,
+    });
+
+    const updated = await withTransaction(
+      async (client) => {
+        const updRes = await client.query<Record<string, unknown>>(
+          `UPDATE institutions SET ${column} = $1, updated_at = NOW() WHERE id = $2 RETURNING *`,
+          [uploaded.url, instId]
+        );
+        await client.query(
+          `INSERT INTO audit_logs (id, institution_id, actor_name, action, target)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [crypto.randomUUID(), instId, req.auth!.fullName, `Updated institution ${kind}`, storagePath]
+        );
+        return updRes.rows[0];
+      },
+      { institutionId: instId }
+    );
+
+    if (prevUrl && isVercelBlobUrl(prevUrl)) {
+      await blobDel(prevUrl).catch(() => undefined);
+    }
+
+    invalidateInstitutionAiCache(instId);
+    return res.json({
+      institution: serializeInstitution(updated),
+      url: uploaded.url,
+      kind,
+    });
+  })
+);
+
+router.delete(
+  '/institutions/current/media',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    if (!req.auth!.permissions.includes('*') && !req.auth!.permissions.includes('settings:write')) {
+      return res.status(403).json({
+        error: `Insufficient permissions (settings:write required for role ${req.auth!.roleName}).`,
+      });
+    }
+    const kind = req.query.kind === 'banner' ? 'banner' : 'logo';
+    const column = kind === 'banner' ? 'banner_url' : 'logo_url';
+    const instId = req.auth!.institutionId;
+
+    const prevRes = await query<Record<string, string>>(
+      `SELECT ${column} AS url FROM institutions WHERE id = $1`,
+      [instId]
+    );
+    const prevUrl = prevRes.rows[0]?.url || '';
+
+    const updated = await withTransaction(
+      async (client) => {
+        const updRes = await client.query<Record<string, unknown>>(
+          `UPDATE institutions SET ${column} = '', updated_at = NOW() WHERE id = $1 RETURNING *`,
+          [instId]
+        );
+        await client.query(
+          `INSERT INTO audit_logs (id, institution_id, actor_name, action, target)
+           VALUES ($1, $2, $3, $4, '')`,
+          [crypto.randomUUID(), instId, req.auth!.fullName, `Removed institution ${kind}`]
+        );
+        return updRes.rows[0];
+      },
+      { institutionId: instId }
+    );
+
+    if (prevUrl && isBlobStorageConfigured() && isVercelBlobUrl(prevUrl)) {
+      await blobDel(prevUrl).catch(() => undefined);
+    }
+
+    invalidateInstitutionAiCache(instId);
+    return res.json({ institution: serializeInstitution(updated) });
+  })
+);
+
+// Authenticated user personal profile, theme preference, onboarding state & UI preferences
+router.patch(
+  '/users/me',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const updates: string[] = [];
+    const values: Array<string | boolean> = [];
+
+    if (typeof body.themePreference === 'string' && (body.themePreference === 'dark' || body.themePreference === 'light')) {
+      values.push(body.themePreference);
+      updates.push(`theme_preference = $${values.length}`);
+    }
+    if (typeof body.themeOnboardingCompleted === 'boolean') {
+      values.push(body.themeOnboardingCompleted);
+      updates.push(`theme_onboarding_completed = $${values.length}`);
+    }
+    if (body.preferences !== undefined) {
+      const sanitized = sanitizeUserPreferences(body.preferences);
+      values.push(JSON.stringify(sanitized));
+      updates.push(`preferences = COALESCE(preferences, '{}'::jsonb) || $${values.length}::jsonb`);
+    }
+
+    // Protect identity fields on shared portfolio demo account
+    if (!req.auth!.isDemo) {
+      if (typeof body.fullName === 'string' && body.fullName.trim().length >= 2 && body.fullName.trim().length <= 120) {
+        values.push(body.fullName.trim());
+        updates.push(`full_name = $${values.length}`);
+      }
+      if (typeof body.phone === 'string' && body.phone.trim().length <= 40) {
+        values.push(body.phone.trim());
+        updates.push(`phone = $${values.length}`);
+      }
+    }
+
+    if (updates.length === 0) {
+      return res.status(400).json({ error: 'No valid user preference fields supplied.' });
+    }
+
+    values.push(req.auth!.userId);
+    const updRes = await query<{
+      id: string;
+      email: string;
+      full_name: string;
+      phone: string;
+      avatar_url: string;
+      theme_preference: string;
+      theme_onboarding_completed: boolean;
+      preferences: unknown;
+      is_demo: boolean;
+    }>(
+      `UPDATE users SET ${updates.join(', ')} WHERE id = $${values.length}
+       RETURNING id, email, full_name, phone, avatar_url, theme_preference, theme_onboarding_completed, preferences, is_demo`,
+      values
+    );
+
+    const row = updRes.rows[0];
+    return res.json({
+      user: {
+        id: row.id,
+        email: row.email,
+        fullName: row.full_name,
+        phone: row.phone || '',
+        avatarUrl: row.avatar_url || '',
+        themePreference: row.theme_preference === 'light' ? 'light' : 'dark',
+        themeOnboardingCompleted: Boolean(row.theme_onboarding_completed),
+        preferences: sanitizeUserPreferences(row.preferences),
+        isDemo: Boolean(row.is_demo),
+      },
+    });
+  })
+);
+
+router.post(
+  '/users/me/avatar',
+  requireAuth,
+  imageUpload.single('file'),
+  asyncHandler(async (req, res) => {
+    if (req.auth!.isDemo) {
+      return res.status(403).json({ error: 'Demo accounts cannot change their profile picture.' });
+    }
+    const check = validateImageUpload(req.file?.buffer);
+    if (!check.ok) {
+      return res.status(400).json({ error: check.error });
+    }
+    if (!isBlobStorageConfigured()) {
+      return res.status(503).json({
+        error: 'Persistent image storage (Vercel Blob) is not configured yet. Connect a Vercel Blob store and set BLOB_READ_WRITE_TOKEN.',
+        code: 'STORAGE_NOT_CONFIGURED',
+      });
+    }
+
+    const prevRes = await query<{ avatar_url: string }>('SELECT avatar_url FROM users WHERE id = $1', [req.auth!.userId]);
+    const prevUrl = prevRes.rows[0]?.avatar_url || '';
+
+    const storagePath = buildSafeMediaPath('users', req.auth!.userId, 'avatar', check.format.extension);
+    const uploaded = await blobPut(storagePath, req.file!.buffer, {
+      access: 'public',
+      contentType: check.format.mimeType,
+      addRandomSuffix: false,
+    });
+
+    await query('UPDATE users SET avatar_url = $1 WHERE id = $2', [uploaded.url, req.auth!.userId]);
+    if (prevUrl && isVercelBlobUrl(prevUrl)) {
+      await blobDel(prevUrl).catch(() => undefined);
+    }
+
+    return res.json({ avatarUrl: uploaded.url });
+  })
+);
+
+router.delete(
+  '/users/me/avatar',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    if (req.auth!.isDemo) {
+      return res.status(403).json({ error: 'Demo accounts cannot change their profile picture.' });
+    }
+    const prevRes = await query<{ avatar_url: string }>('SELECT avatar_url FROM users WHERE id = $1', [req.auth!.userId]);
+    const prevUrl = prevRes.rows[0]?.avatar_url || '';
+
+    await query("UPDATE users SET avatar_url = '' WHERE id = $1", [req.auth!.userId]);
+    if (prevUrl && isBlobStorageConfigured() && isVercelBlobUrl(prevUrl)) {
+      await blobDel(prevUrl).catch(() => undefined);
+    }
+    return res.json({ avatarUrl: '' });
+  })
+);
+
+router.get(
+  '/users/me/sessions',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const sessRes = await query<{
+      id: string;
+      active_institution_id: string;
+      institution_name: string;
+      created_at: Date;
+      expires_at: Date;
+    }>(
+      `SELECT s.id, s.active_institution_id, i.name AS institution_name, s.created_at, s.expires_at
+       FROM sessions s
+       JOIN institutions i ON i.id = s.active_institution_id
+       WHERE s.user_id = $1 AND s.revoked_at IS NULL AND s.expires_at > NOW()
+       ORDER BY s.created_at DESC
+       LIMIT 20`,
+      [req.auth!.userId]
+    );
+    return res.json({
+      sessions: sessRes.rows.map((s) => ({
+        id: s.id,
+        active_institution_id: s.active_institution_id,
+        institution_name: s.institution_name,
+        created_at: s.created_at instanceof Date ? s.created_at.toISOString() : String(s.created_at),
+        expires_at: s.expires_at instanceof Date ? s.expires_at.toISOString() : String(s.expires_at),
+        isCurrent: s.id === req.auth!.sessionId,
+      })),
+    });
+  })
+);
+
+router.post(
+  '/users/me/sessions/revoke-others',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const revRes = await query(
+      `UPDATE sessions
+       SET revoked_at = NOW()
+       WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL`,
+      [req.auth!.userId, req.auth!.sessionId]
+    );
+    return res.json({ ok: true, revokedCount: revRes.rowCount || 0 });
+  })
+);
+
+router.post(
+  '/users/me/change-password',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    if (req.auth!.isDemo) {
+      return res.status(403).json({ error: 'Password changes are disabled on the shared demo account.' });
+    }
+    const { currentPassword, newPassword } = req.body || {};
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string') {
+      return res.status(400).json({ error: 'Current password and new password are required.' });
+    }
+    if (newPassword.length < 8) {
+      return res.status(400).json({ error: 'New password must be at least 8 characters.' });
+    }
+    const userRes = await query<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', [req.auth!.userId]);
+    const user = userRes.rows[0];
+    if (!user || !verifyPassword(currentPassword, user.password_hash)) {
+      return res.status(401).json({ error: 'Current password is incorrect.' });
+    }
+    const nextHash = hashPassword(newPassword);
+    await query('UPDATE users SET password_hash = $1 WHERE id = $2', [nextHash, req.auth!.userId]);
+    await query(
+      `UPDATE sessions SET revoked_at = NOW() WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL`,
+      [req.auth!.userId, req.auth!.sessionId]
+    );
+    return res.json({ ok: true, message: 'Password updated and other active sessions signed out.' });
   })
 );
 

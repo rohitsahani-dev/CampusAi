@@ -23,6 +23,7 @@ import {
   Check,
 } from 'lucide-react';
 import { BrandLogo, Button, Modal } from '../ui/Primitives';
+import { InstitutionLogo, UserAvatar } from '../ui/InstitutionAvatar';
 import { apiRequest } from '../../services/api';
 import type { AppRoute, Institution, MembershipSummary, NotificationItem, UserProfile } from '../../types';
 import { formatRelativeTime } from '../../utils/format';
@@ -38,6 +39,7 @@ interface AppShellProps {
   newInquiriesCount: number;
   darkMode: boolean;
   onToggleDark: () => void;
+  sidebarCollapsed?: boolean;
   onSwitchInstitution: (institutionId: string) => Promise<void>;
   onCreateInstitution: (payload: { name: string; type: string; website: string; availablePrograms: string }) => Promise<void>;
   onSignOut: () => Promise<void>;
@@ -55,6 +57,7 @@ export function AppShell({
   newInquiriesCount,
   darkMode,
   onToggleDark,
+  sidebarCollapsed = false,
   onSwitchInstitution,
   onCreateInstitution,
   onSignOut,
@@ -191,16 +194,16 @@ export function AppShell({
     { id: 'settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
   ];
 
-  const SidebarContent = () => (
-    <div className="flex flex-col h-full justify-between p-3.5 bg-white dark:bg-[#171817] border-r border-[#E9EAE6] dark:border-[#2A2C29]">
+  const SidebarContent = ({ compact = false }: { compact?: boolean }) => (
+    <div className={`flex flex-col h-full justify-between ${compact ? 'p-2.5' : 'p-3.5'} bg-white dark:bg-[#131517] border-r border-[#E3E6E1] dark:border-[#262A2D] theme-surface`}>
       <div>
-        <div className="flex items-center justify-between px-1.5 py-2 mb-3">
+        <div className={`flex items-center ${compact ? 'justify-center px-0' : 'justify-between px-1.5'} py-2 mb-3`}>
           <button
             type="button"
             onClick={() => onNavigate('overview')}
-            className="text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[#8B7CF6] rounded-md"
+            className="text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[#9588FA] rounded-md"
           >
-            <BrandLogo />
+            <BrandLogo compact={compact} />
           </button>
           <button
             type="button"
@@ -219,27 +222,27 @@ export function AppShell({
             onClick={() => setInstMenuOpen((p) => !p)}
             aria-expanded={instMenuOpen}
             aria-label="Switch active institution"
-            className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border border-[#E9EAE6] dark:border-[#2A2C29] bg-[#FAFAF8] dark:bg-[#202220] hover:border-[#D4D6D2] dark:hover:border-[#3A3D39] transition-colors text-left cursor-pointer"
+            className={`w-full flex items-center ${compact ? 'justify-center px-1.5' : 'justify-between px-2.5'} gap-2 py-2 rounded-xl border border-[#E3E6E1] dark:border-[#262A2D] bg-[#F7F8F6] dark:bg-[#1B1E21] hover:border-[#C5C9C6] dark:hover:border-[#363B40] transition-colors text-left cursor-pointer`}
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-white dark:bg-[#171817] border border-[#E9EAE6] dark:border-[#2A2C29] flex items-center justify-center shrink-0 text-[#171817] dark:text-[#F5F6F3]">
-                <Building2 className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-[#171817] dark:text-[#F5F6F3] truncate">
-                  {institution.name}
-                </p>
-                <p className="text-[11px] text-[#777B78] dark:text-[#9CA09C] truncate">
-                  {roleName}
-                </p>
-              </div>
+              <InstitutionLogo src={institution.logo_url} name={institution.name} size="md" />
+              {!compact && (
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#141615] dark:text-[#F3F4F2] truncate">
+                    {institution.name}
+                  </p>
+                  <p className="text-[11px] text-[#626764] dark:text-[#98A09C] truncate">
+                    {roleName}
+                  </p>
+                </div>
+              )}
             </div>
-            <ChevronDown className="w-3.5 h-3.5 text-[#777B78] shrink-0" />
+            {!compact && <ChevronDown className="w-3.5 h-3.5 text-[#626764] dark:text-[#98A09C] shrink-0" />}
           </button>
 
           {instMenuOpen && (
-            <div className="absolute left-0 right-0 mt-1.5 z-40 bg-white dark:bg-[#171817] border border-[#E9EAE6] dark:border-[#2A2C29] rounded-xl shadow-lg p-1.5">
-              <p className="px-2 py-1 text-[11px] font-medium text-[#777B78]">Your Institutions</p>
+            <div className={`absolute ${compact ? 'left-0 w-64' : 'left-0 right-0'} mt-1.5 z-40 bg-white dark:bg-[#131517] border border-[#E3E6E1] dark:border-[#262A2D] rounded-xl shadow-2xl p-1.5`}>
+              <p className="px-2 py-1 text-[11px] font-medium text-[#626764] dark:text-[#98A09C]">Your Institutions</p>
               {memberships.map((m) => (
                 <button
                   key={m.institution_id}
@@ -257,22 +260,25 @@ export function AppShell({
                   }}
                   className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs text-left transition-colors cursor-pointer ${
                     m.institution_id === institution.id
-                      ? 'bg-[#EEFBD7] dark:bg-[#263315] text-[#171817] dark:text-[#F5F6F3] font-medium'
-                      : 'text-[#171817] dark:text-[#F5F6F3] hover:bg-[#F4F5F1] dark:hover:bg-[#202220]'
+                      ? 'bg-[#EEFBD7] dark:bg-[#212E14] text-[#141615] dark:text-[#F3F4F2] font-medium'
+                      : 'text-[#141615] dark:text-[#F3F4F2] hover:bg-[#EFF1ED] dark:hover:bg-[#1B1E21]'
                   }`}
                 >
-                  <span className="truncate">{m.institution_name}</span>
-                  {m.institution_id === institution.id && <Check className="w-3.5 h-3.5 text-[#4D7C0F] shrink-0" />}
+                  <span className="flex items-center gap-2 min-w-0">
+                    <InstitutionLogo src={m.institution_logo_url} name={m.institution_name} size="xs" />
+                    <span className="truncate">{m.institution_name}</span>
+                  </span>
+                  {m.institution_id === institution.id && <Check className="w-3.5 h-3.5 text-[#4D7C0F] dark:text-[#B7F357] shrink-0" />}
                 </button>
               ))}
-              <div className="border-t border-[#E9EAE6] dark:border-[#2A2C29] mt-1 pt-1">
+              <div className="border-t border-[#E3E6E1] dark:border-[#262A2D] mt-1 pt-1">
                 <button
                   type="button"
                   onClick={() => {
                     setInstMenuOpen(false);
                     setNewInstModal(true);
                   }}
-                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[#171817] dark:text-[#F5F6F3] hover:bg-[#F4F5F1] dark:hover:bg-[#202220] cursor-pointer"
+                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[#141615] dark:text-[#F3F4F2] hover:bg-[#EFF1ED] dark:hover:bg-[#1B1E21] cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   New Institution
@@ -290,22 +296,23 @@ export function AppShell({
               <button
                 key={item.id}
                 type="button"
+                title={compact ? item.label : undefined}
                 onClick={() => {
                   onNavigate(item.id);
                   setMobileMenuOpen(false);
                 }}
-                className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-[13.5px] transition-colors cursor-pointer ${
+                className={`w-full flex items-center ${compact ? 'justify-center px-2' : 'justify-between px-3'} gap-2.5 py-2 rounded-lg text-[13.5px] transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#EEFBD7] dark:bg-[#263315] text-[#171817] dark:text-[#F5F6F3] font-semibold'
-                    : 'text-[#777B78] dark:text-[#9CA09C] hover:text-[#171817] dark:hover:text-[#F5F6F3] hover:bg-[#F4F5F1] dark:hover:bg-[#202220] font-medium'
+                    ? 'bg-[#EEFBD7] dark:bg-[#212E14] text-[#141615] dark:text-[#F3F4F2] font-semibold'
+                    : 'text-[#626764] dark:text-[#98A09C] hover:text-[#141615] dark:hover:text-[#F3F4F2] hover:bg-[#EFF1ED] dark:hover:bg-[#1B1E21] font-medium'
                 }`}
               >
                 <span className="flex items-center gap-2.5 truncate">
                   <span className={active ? 'text-[#3F6212] dark:text-[#B7F357]' : ''}>{item.icon}</span>
-                  <span className="truncate">{item.label}</span>
+                  {!compact && <span className="truncate">{item.label}</span>}
                 </span>
-                {item.badge !== undefined && item.badge > 0 && (
-                  <span className="px-1.5 py-0.5 text-[11px] font-semibold rounded-md bg-[#B7F357] text-[#171817] tabular-nums">
+                {!compact && item.badge !== undefined && item.badge > 0 && (
+                  <span className="px-1.5 py-0.5 text-[11px] font-semibold rounded-md bg-[#B7F357] text-[#141615] tabular-nums">
                     {item.badge}
                   </span>
                 )}
@@ -317,56 +324,58 @@ export function AppShell({
 
       {/* Bottom Widget Card & User Profile */}
       <div className="space-y-2.5 pt-3">
-        <div className="p-3 rounded-xl border border-[#E9EAE6] dark:border-[#2A2C29] bg-gradient-to-br from-[#F7FCEB] to-[#FFFFFF] dark:from-[#1D2514] dark:to-[#171817]">
-          <div className="flex items-center gap-2 mb-1">
-            <div className="w-6 h-6 rounded-md bg-[#B7F357] text-[#171817] flex items-center justify-center">
-              <MessageCircle className="w-3.5 h-3.5" />
+        {!compact && (
+          <div className="p-3 rounded-xl border border-[#E3E6E1] dark:border-[#262A2D] bg-[#F7F8F6] dark:bg-[#1B1E21]">
+            <div className="flex items-center gap-2 mb-1">
+              <div className="w-6 h-6 rounded-md bg-[#B7F357] text-[#141615] flex items-center justify-center shrink-0">
+                <MessageCircle className="w-3.5 h-3.5" />
+              </div>
+              <p className="text-xs font-semibold text-[#141615] dark:text-[#F3F4F2]">Public Chat Widget</p>
             </div>
-            <p className="text-xs font-semibold text-[#171817] dark:text-[#F5F6F3]">Public Chat Widget</p>
+            <p className="text-[11px] text-[#626764] dark:text-[#98A09C] leading-relaxed mb-2.5">
+              Customize and embed your institution’s live student AI assistant.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                onNavigate('widget-studio');
+                setMobileMenuOpen(false);
+              }}
+              className={`w-full py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                activeRoute === 'widget-studio'
+                  ? 'bg-[#B7F357] text-[#141615]'
+                  : 'bg-[#141615] text-white dark:bg-[#F3F4F2] dark:text-[#141615] hover:opacity-90'
+              }`}
+            >
+              Widget & Embed →
+            </button>
           </div>
-          <p className="text-[11px] text-[#777B78] dark:text-[#9CA09C] leading-relaxed mb-2.5">
-            Customize and embed your institution’s live student AI assistant.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              onNavigate('widget-studio');
-              setMobileMenuOpen(false);
-            }}
-            className={`w-full py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-              activeRoute === 'widget-studio'
-                ? 'bg-[#B7F357] text-[#171817]'
-                : 'bg-[#171817] text-white dark:bg-[#F5F6F3] dark:text-[#171817] hover:opacity-90'
-            }`}
-          >
-            Widget & Embed →
-          </button>
-        </div>
+        )}
 
         {/* User Profile */}
         <div className="relative" data-dropdown-root>
           <button
             type="button"
             onClick={() => setUserMenuOpen((p) => !p)}
-            className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border border-[#E9EAE6] dark:border-[#2A2C29] bg-white dark:bg-[#202220] hover:bg-[#FAFAF8] dark:hover:bg-[#2A2C29] transition-colors cursor-pointer text-left"
+            className={`w-full flex items-center ${compact ? 'justify-center px-1.5' : 'justify-between px-2.5'} gap-2 py-2 rounded-xl border border-[#E3E6E1] dark:border-[#262A2D] bg-white dark:bg-[#1B1E21] hover:bg-[#EFF1ED] dark:hover:bg-[#24282C] transition-colors cursor-pointer text-left`}
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-full bg-[#171817] text-[#B7F357] flex items-center justify-center text-xs font-bold shrink-0">
-                {user.fullName.split(' ').map((n) => n[0]).slice(0, 2).join('').toUpperCase()}
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-[#171817] dark:text-[#F5F6F3] truncate">{user.fullName}</p>
-                <p className="text-[11px] text-[#777B78] dark:text-[#9CA09C] truncate">{roleName}</p>
-              </div>
+              <UserAvatar src={user.avatarUrl} fullName={user.fullName} size="md" />
+              {!compact && (
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#141615] dark:text-[#F3F4F2] truncate">{user.fullName}</p>
+                  <p className="text-[11px] text-[#626764] dark:text-[#98A09C] truncate">{roleName}</p>
+                </div>
+              )}
             </div>
-            <ChevronDown className="w-3.5 h-3.5 text-[#777B78] shrink-0" />
+            {!compact && <ChevronDown className="w-3.5 h-3.5 text-[#626764] dark:text-[#98A09C] shrink-0" />}
           </button>
 
           {userMenuOpen && (
-            <div className="absolute bottom-full left-0 right-0 mb-1.5 z-40 bg-white dark:bg-[#171817] border border-[#E9EAE6] dark:border-[#2A2C29] rounded-xl shadow-lg p-1.5">
-              <div className="px-2.5 py-1.5 border-b border-[#E9EAE6] dark:border-[#2A2C29] mb-1">
-                <p className="text-xs font-medium text-[#171817] dark:text-[#F5F6F3] truncate">{user.email}</p>
-                {user.isDemo && <p className="text-[11px] text-[#777B78]">Demo Workspace Session</p>}
+            <div className={`absolute bottom-full ${compact ? 'left-0 w-56' : 'left-0 right-0'} mb-1.5 z-40 bg-white dark:bg-[#131517] border border-[#E3E6E1] dark:border-[#262A2D] rounded-xl shadow-2xl p-1.5`}>
+              <div className="px-2.5 py-1.5 border-b border-[#E3E6E1] dark:border-[#262A2D] mb-1">
+                <p className="text-xs font-medium text-[#141615] dark:text-[#F3F4F2] truncate">{user.email}</p>
+                {user.isDemo && <p className="text-[11px] text-[#626764] dark:text-[#98A09C]">Demo Workspace Session</p>}
               </div>
               <button
                 type="button"
@@ -374,10 +383,10 @@ export function AppShell({
                   setUserMenuOpen(false);
                   onNavigate('settings');
                 }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[#171817] dark:text-[#F5F6F3] hover:bg-[#F4F5F1] dark:hover:bg-[#202220] cursor-pointer"
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[#141615] dark:text-[#F3F4F2] hover:bg-[#EFF1ED] dark:hover:bg-[#1B1E21] cursor-pointer"
               >
                 <Settings className="w-3.5 h-3.5" />
-                Institution Settings
+                Account & Settings
               </button>
               <button
                 type="button"
@@ -385,7 +394,7 @@ export function AppShell({
                   setUserMenuOpen(false);
                   onNavigate('landing');
                 }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[#171817] dark:text-[#F5F6F3] hover:bg-[#F4F5F1] dark:hover:bg-[#202220] cursor-pointer"
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[#141615] dark:text-[#F3F4F2] hover:bg-[#EFF1ED] dark:hover:bg-[#1B1E21] cursor-pointer"
               >
                 <Home className="w-3.5 h-3.5" />
                 Public Landing Page
@@ -406,10 +415,10 @@ export function AppShell({
   );
 
   return (
-    <div className="min-h-screen flex bg-[#FAFAF8] dark:bg-[#0F100F] text-[#171817] dark:text-[#F5F6F3]">
+    <div className="min-h-screen flex bg-[#F7F8F6] dark:bg-[#0B0C0D] text-[#141615] dark:text-[#F3F4F2] overflow-x-hidden">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-[248px] shrink-0 sticky top-0 h-screen">
-        <SidebarContent />
+      <aside className={`hidden lg:block ${sidebarCollapsed ? 'w-[72px]' : 'w-[252px]'} shrink-0 sticky top-0 h-screen transition-all duration-150`}>
+        <SidebarContent compact={sidebarCollapsed} />
       </aside>
 
       {/* Mobile Drawer */}
@@ -429,16 +438,19 @@ export function AppShell({
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 h-14 px-4 lg:px-6 bg-[#FAFAF8]/90 dark:bg-[#0F100F]/90 backdrop-blur-sm border-b border-[#E9EAE6] dark:border-[#2A2C29] flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 flex-1 min-w-0">
+        <header className="sticky top-0 z-30 h-14 px-3.5 sm:px-4 lg:px-6 bg-[#F7F8F6]/92 dark:bg-[#0B0C0D]/92 backdrop-blur-sm border-b border-[#E3E6E1] dark:border-[#262A2D] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 flex-1 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open navigation menu"
-              className="lg:hidden p-2 rounded-lg border border-[#E9EAE6] dark:border-[#2A2C29] bg-white dark:bg-[#171817] text-[#171817] dark:text-[#F5F6F3] cursor-pointer"
+              className="lg:hidden p-2 rounded-lg border border-[#E3E6E1] dark:border-[#262A2D] bg-white dark:bg-[#131517] text-[#141615] dark:text-[#F3F4F2] cursor-pointer shrink-0"
             >
               <Menu className="w-4 h-4" />
             </button>
+            <div className="hidden sm:flex lg:hidden items-center gap-2 min-w-0 shrink-0">
+              <InstitutionLogo src={institution.logo_url} name={institution.name} size="sm" />
+            </div>
 
             <button
               type="button"
