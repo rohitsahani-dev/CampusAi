@@ -22,7 +22,7 @@
       "destination": "/api/index"
     },
     {
-      "source": "/((?!api$|api/|assets/|src/assets/|widget-embed\\.js).*)",
+      "source": "/((?!api$|api/|assets/|src/assets/|widget-embed\\.js|favicon\\.svg|favicon\\.ico|favicon-32x32\\.png|apple-touch-icon\\.png).*)",
       "destination": "/index.html"
     }
   ],
