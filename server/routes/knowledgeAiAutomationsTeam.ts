@@ -10,7 +10,7 @@ import {
   serializeRecordWithDemo,
   toJsonString,
 } from '../db.ts';
-import { hashOpaqueToken, requireAuth, requirePermission } from '../auth.ts';
+import { hashOpaqueToken, invalidateAuthCache, requireAuth, requirePermission } from '../auth.ts';
 import {
   validateUploadFile,
   extractTextFromBuffer,
@@ -229,45 +229,51 @@ router.get(
     const sort = typeof req.query.sort === 'string' ? req.query.sort : 'newest';
 
     const params: string[] = [instId];
-    let sql = `
-      SELECT id, institution_id, title, category, file_name, mime_type, file_size_bytes,
-             page_count, chunk_count, status, uploaded_by, accuracy_score, error_message,
-             is_demo, created_at, updated_at
-      FROM knowledge_sources
-      WHERE institution_id = $1
-    `;
+    let filterSql = 'institution_id = $1';
     if (category && category !== 'All') {
       params.push(category);
-      sql += ` AND category = $${params.length}`;
+      filterSql += ` AND category = $${params.length}`;
     }
     if (status && status !== 'All') {
       params.push(status);
-      sql += ` AND status = $${params.length}`;
+      filterSql += ` AND status = $${params.length}`;
     }
     if (search) {
       params.push(`%${search}%`);
       const idx = params.length;
-      sql += ` AND (LOWER(title) LIKE $${idx} OR LOWER(category) LIKE $${idx} OR LOWER(uploaded_by) LIKE $${idx})`;
+      filterSql += ` AND (LOWER(title) LIKE $${idx} OR LOWER(category) LIKE $${idx} OR LOWER(uploaded_by) LIKE $${idx})`;
     }
-    sql += sort === 'name' ? ' ORDER BY title ASC' : ' ORDER BY created_at DESC';
+    const orderSql = sort === 'name' ? 'title ASC' : 'created_at DESC';
 
     const data = await withClient(
       async (client) => {
-        const [sourcesRes, allDocsRes, instRes] = await Promise.all([
-          client.query<Record<string, unknown>>(sql, params),
-          client.query<{ status: string; file_size_bytes: string; category: string }>(
-            'SELECT status, file_size_bytes::text, category FROM knowledge_sources WHERE institution_id = $1',
-            [instId]
-          ),
-          client.query<{ storage_limit_bytes: string }>(
-            'SELECT storage_limit_bytes::text FROM institutions WHERE id = $1',
-            [instId]
-          ),
-        ]);
+        const resKb = await client.query<{
+          sources: Array<Record<string, unknown>>;
+          all_docs: Array<{ status: string; file_size_bytes: string; category: string }>;
+          storage_limit_bytes: string | null;
+        }>(
+          `SELECT
+             COALESCE((
+               SELECT json_agg(r ORDER BY ${orderSql}) FROM (
+                 SELECT id, institution_id, title, category, file_name, mime_type, file_size_bytes,
+                        page_count, chunk_count, status, uploaded_by, accuracy_score, error_message,
+                        is_demo, created_at, updated_at
+                 FROM knowledge_sources
+                 WHERE ${filterSql}
+               ) r
+             ), '[]'::json) AS sources,
+             COALESCE((
+               SELECT json_agg(json_build_object('status', status, 'file_size_bytes', file_size_bytes::text, 'category', category))
+               FROM knowledge_sources WHERE institution_id = $1
+             ), '[]'::json) AS all_docs,
+             (SELECT storage_limit_bytes::text FROM institutions WHERE id = $1) AS storage_limit_bytes`,
+          params
+        );
+        const row = resKb.rows[0];
         return {
-          sources: sourcesRes.rows.map(serializeRecordWithDemo),
-          allDocs: allDocsRes.rows,
-          storageLimitBytes: Number(instRes.rows[0]?.storage_limit_bytes || 10_737_418_240),
+          sources: (row?.sources || []).map(serializeRecordWithDemo),
+          allDocs: row?.all_docs || [],
+          storageLimitBytes: Number(row?.storage_limit_bytes || 10_737_418_240),
         };
       },
       { institutionId: instId }
@@ -1082,19 +1088,25 @@ router.get(
     const instId = req.auth!.institutionId;
     const data = await withClient(
       async (client) => {
-        const [wfRes, exRes] = await Promise.all([
-          client.query<Record<string, unknown>>(
-            'SELECT * FROM workflows WHERE institution_id = $1 ORDER BY created_at DESC',
-            [instId]
-          ),
-          client.query<Record<string, unknown>>(
-            'SELECT * FROM workflow_executions WHERE institution_id = $1 ORDER BY executed_at DESC LIMIT 20',
-            [instId]
-          ),
-        ]);
+        const resAuto = await client.query<{
+          workflows: Array<Record<string, unknown>>;
+          executions: Array<Record<string, unknown>>;
+        }>(
+          `SELECT
+             COALESCE((
+               SELECT json_agg(w ORDER BY w.created_at DESC)
+               FROM (SELECT * FROM workflows WHERE institution_id = $1) w
+             ), '[]'::json) AS workflows,
+             COALESCE((
+               SELECT json_agg(e ORDER BY e.executed_at DESC)
+               FROM (SELECT * FROM workflow_executions WHERE institution_id = $1 ORDER BY executed_at DESC LIMIT 20) e
+             ), '[]'::json) AS executions`,
+          [instId]
+        );
+        const row = resAuto.rows[0];
         return {
-          workflows: wfRes.rows.map(serializeRecordWithDemo),
-          executions: exRes.rows.map(serializeRecordWithDemo),
+          workflows: (row?.workflows || []).map(serializeRecordWithDemo),
+          executions: (row?.executions || []).map(serializeRecordWithDemo),
         };
       },
       { institutionId: instId }
@@ -1336,25 +1348,36 @@ router.get(
     const instId = req.auth!.institutionId;
     const data = await withClient(
       async (client) => {
-        const [memRes, roleRes, auditRes] = await Promise.all([
-          client.query<Record<string, unknown>>(
-            `SELECT id, institution_id, user_id, email, full_name, role_name, department, status, last_active_at, created_at
-             FROM memberships WHERE institution_id = $1 ORDER BY created_at ASC`,
-            [instId]
-          ),
-          client.query<Record<string, unknown>>('SELECT * FROM roles WHERE institution_id = $1', [instId]),
-          client.query<Record<string, unknown>>(
-            'SELECT * FROM audit_logs WHERE institution_id = $1 ORDER BY created_at DESC LIMIT 12',
-            [instId]
-          ),
-        ]);
+        const resTeam = await client.query<{
+          members: Array<Record<string, unknown>>;
+          roles: Array<Record<string, unknown>>;
+          audit_logs: Array<Record<string, unknown>>;
+        }>(
+          `SELECT
+             COALESCE((
+               SELECT json_agg(m ORDER BY m.created_at ASC)
+               FROM (
+                 SELECT id, institution_id, user_id, email, full_name, role_name, department, status, last_active_at, created_at
+                 FROM memberships WHERE institution_id = $1
+               ) m
+             ), '[]'::json) AS members,
+             COALESCE((
+               SELECT json_agg(r) FROM (SELECT * FROM roles WHERE institution_id = $1) r
+             ), '[]'::json) AS roles,
+             COALESCE((
+               SELECT json_agg(a ORDER BY a.created_at DESC)
+               FROM (SELECT * FROM audit_logs WHERE institution_id = $1 ORDER BY created_at DESC LIMIT 12) a
+             ), '[]'::json) AS audit_logs`,
+          [instId]
+        );
+        const row = resTeam.rows[0];
         return {
-          members: memRes.rows.map(serializeRecordWithDemo),
-          roles: roleRes.rows.map((r) => ({
+          members: (row?.members || []).map(serializeRecordWithDemo),
+          roles: (row?.roles || []).map((r) => ({
             ...r,
             permissions: parseArray(r.permissions),
           })),
-          auditLogs: auditRes.rows.map(serializeRecordWithDemo),
+          auditLogs: (row?.audit_logs || []).map(serializeRecordWithDemo),
         };
       },
       { institutionId: instId }
@@ -1597,6 +1620,7 @@ router.patch(
     if (result === 'LAST_ADMIN') {
       return res.status(400).json({ error: 'Cannot demote or suspend the last active Institution Admin.' });
     }
+    invalidateAuthCache({ institutionId: instId });
     return res.json({ member: result });
   })
 );
@@ -1646,6 +1670,7 @@ router.delete(
     if (outcome === 'NOT_FOUND') return res.status(404).json({ error: 'Member not found.' });
     if (outcome === 'SELF') return res.status(400).json({ error: 'You cannot remove your own active admin membership.' });
     if (outcome === 'LAST_ADMIN') return res.status(400).json({ error: 'Cannot remove the last active Institution Admin.' });
+    invalidateAuthCache({ institutionId: instId });
     return res.json({ ok: true });
   })
 );
@@ -1678,6 +1703,7 @@ router.patch(
       { institutionId: instId }
     );
     if (!updRes.rows[0]) return res.status(404).json({ error: 'Role not found.' });
+    invalidateAuthCache({ institutionId: instId });
 
     return res.json({
       role: { ...updRes.rows[0], permissions: parseArray(updRes.rows[0].permissions) },

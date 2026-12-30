@@ -104,14 +104,20 @@ export function getPoolStats() {
 }
 
 async function applyLocalContext(client: pg.PoolClient, options?: TransactionOptions): Promise<void> {
-  if (options?.institutionId) {
+  const hasInst = Boolean(options?.institutionId);
+  const hasUser = Boolean(options?.userId);
+  if (hasInst && hasUser) {
+    await client.query(
+      "SELECT set_config('app.current_institution_id', $1, true), set_config('app.current_user_id', $2, true)",
+      [options!.institutionId!, options!.userId!]
+    );
+  } else if (hasInst) {
     await client.query("SELECT set_config('app.current_institution_id', $1, true)", [
-      options.institutionId,
+      options!.institutionId!,
     ]);
-  }
-  if (options?.userId) {
+  } else if (hasUser) {
     await client.query("SELECT set_config('app.current_user_id', $1, true)", [
-      options.userId,
+      options!.userId!,
     ]);
   }
 }

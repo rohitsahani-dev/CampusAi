@@ -15,6 +15,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { BrandLogo, Button, Card, Modal } from '../components/ui/Primitives';
+import { EditorialImage, PageHeroBanner } from '../components/ui/EditorialImage';
 import { InstitutionLogo } from '../components/ui/InstitutionAvatar';
 import { apiRequest, streamSsePost } from '../services/api';
 import type { AppRoute, Citation, Institution } from '../types';
@@ -585,24 +586,24 @@ export function WidgetStudioPage({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <p className="text-xs text-[#777B78] mb-0.5">Dashboard / Public Widget & Installation</p>
-          <h1 className="font-display text-2xl font-bold tracking-tight">Widget Installation & Preview</h1>
-          <p className="text-xs text-[#777B78] mt-0.5">
-            Customize your public student assistant, verify allowed domains, and embed it on {institution.name}’s site.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button variant="secondary" size="sm" onClick={() => onNavigate('public-widget')}>
-            <ExternalLink className="w-3.5 h-3.5" /> Open Full Campus Preview
-          </Button>
-          <Button variant="lime" size="sm" onClick={handleSaveWidgetConfig} disabled={saving}>
-            {saving ? 'Saving...' : 'Save Widget Config'}
-          </Button>
-        </div>
-      </div>
+      <PageHeroBanner
+        imageSrc="/src/assets/images/student_counseling_session_1798605517052.jpg"
+        imageAlt="Admissions advisor guiding a prospective university student"
+        imageClassName="object-[50%_35%]"
+        breadcrumb="Dashboard / Public Widget & Installation"
+        title="Widget Installation & Preview"
+        subtitle={`Customize your public student assistant, verify allowed domains, and embed it on ${institution.name}’s site.`}
+        actions={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => onNavigate('public-widget')}>
+              <ExternalLink className="w-3.5 h-3.5" /> Open Full Campus Preview
+            </Button>
+            <Button variant="lime" size="sm" onClick={handleSaveWidgetConfig} disabled={saving}>
+              {saving ? 'Saving...' : 'Save Widget Config'}
+            </Button>
+          </>
+        }
+      />
 
       <div className="grid lg:grid-cols-12 gap-5 items-start">
         {/* Left: Configuration & Snippet */}
@@ -772,23 +773,37 @@ export function PublicWidgetPage({
       ) : (
         <main className="max-w-[1200px] mx-auto px-5 py-10 grid lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-6 space-y-5">
-            <span className="inline-block px-3 py-1 rounded-full bg-[#EEFBD7] dark:bg-[#263315] text-[#3F6212] dark:text-[#B7F357] text-xs font-semibold">
-              {info?.admissionStatus || 'Admissions Open'} · {info?.academicYear || '2026 / 2027'}
-            </span>
-            <h1 className="font-display text-4xl lg:text-5xl font-extrabold tracking-tight leading-[1.08]">
-              Your Future Starts Here.
-            </h1>
-            <p className="text-base text-[#777B78] dark:text-[#9CA09C] max-w-lg leading-relaxed">
-              Explore accredited technology and business programs at {info?.institutionName || 'our college'}. Ask our Campus Assistant on the right for instant answers from verified admissions documents.
-            </p>
-            <div className="grid sm:grid-cols-2 gap-3 pt-2 text-xs">
+            <div className="space-y-3">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#4D7C0F] dark:text-[#B7F357]">
+                {info?.admissionStatus || 'Admissions Open'} · {info?.academicYear || '2026 / 2027'}
+              </p>
+              <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-[1.08] text-balance">
+                Your Future Starts Here.
+              </h1>
+              <p className="text-sm sm:text-base text-[#626764] dark:text-[#98A09C] max-w-lg leading-relaxed">
+                Explore accredited technology and business programs at {info?.institutionName || 'our college'}. Ask our Campus Assistant for instant answers from verified admissions documents.
+              </p>
+            </div>
+
+            <div className="group rounded-2xl overflow-hidden border border-[#E3E6E1] dark:border-[#262A2D] bg-[#131517]">
+              <EditorialImage
+                src="/src/assets/images/campus_courtyard_life_1798605519617.jpg"
+                alt="Illustrative university campus courtyard with students walking together"
+                priority
+                className="aspect-[16/9] w-full"
+                imgClassName="group-hover:scale-[1.02]"
+                caption="Illustrative campus scene"
+              />
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3 text-xs">
               <Card className="p-4">
                 <p className="font-semibold mb-1">Verified Institutional Answers</p>
-                <p className="text-[#777B78]">Every response links directly to official admission and fee documents.</p>
+                <p className="text-[#626764] dark:text-[#98A09C]">Every response links directly to official admission and fee documents.</p>
               </Card>
               <Card className="p-4">
                 <p className="font-semibold mb-1">Direct Advisor Escalation</p>
-                <p className="text-[#777B78]">Need personal guidance? Connect with an admissions counselor anytime.</p>
+                <p className="text-[#626764] dark:text-[#98A09C]">Need personal guidance? Connect with an admissions counselor anytime.</p>
               </Card>
             </div>
           </div>

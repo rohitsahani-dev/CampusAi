@@ -123,8 +123,48 @@ export async function isSessionActive(sessionId: string | undefined, userId: str
   return (res.rowCount || 0) > 0;
 }
 
+interface CachedAuthEntry {
+  ctx: AuthContext;
+  expiresAt: number;
+}
+
+const AUTH_CACHE_TTL_MS = 20_000;
+const AUTH_CACHE_MAX_SIZE = 500;
+const authContextCache = new Map<string, CachedAuthEntry>();
+
+function pruneAuthCache(now: number) {
+  if (authContextCache.size <= AUTH_CACHE_MAX_SIZE) return;
+  for (const [k, v] of authContextCache.entries()) {
+    if (v.expiresAt <= now) authContextCache.delete(k);
+  }
+  if (authContextCache.size > AUTH_CACHE_MAX_SIZE) {
+    const oldestKey = authContextCache.keys().next().value;
+    if (oldestKey) authContextCache.delete(oldestKey);
+  }
+}
+
+export function invalidateAuthCache(filter?: {
+  sessionId?: string;
+  userId?: string;
+  institutionId?: string;
+}): void {
+  if (!filter) {
+    authContextCache.clear();
+    return;
+  }
+  for (const [key, entry] of authContextCache.entries()) {
+    const matchSession = filter.sessionId && entry.ctx.sessionId === filter.sessionId;
+    const matchUser = filter.userId && entry.ctx.userId === filter.userId;
+    const matchInst = filter.institutionId && entry.ctx.institutionId === filter.institutionId;
+    if (matchSession || matchUser || matchInst) {
+      authContextCache.delete(key);
+    }
+  }
+}
+
 export async function revokeSession(sessionId: string | undefined): Promise<void> {
   if (!sessionId) return;
+  invalidateAuthCache({ sessionId });
   await query(
     `UPDATE sessions SET revoked_at = NOW() WHERE id = $1 AND revoked_at IS NULL`,
     [sessionId]
@@ -132,6 +172,7 @@ export async function revokeSession(sessionId: string | undefined): Promise<void
 }
 
 export async function revokeAllUserSessions(userId: string): Promise<void> {
+  invalidateAuthCache({ userId });
   await query(
     `UPDATE sessions SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`,
     [userId]
@@ -140,6 +181,7 @@ export async function revokeAllUserSessions(userId: string): Promise<void> {
 
 export async function updateSessionInstitution(sessionId: string | undefined, institutionId: string): Promise<void> {
   if (!sessionId) return;
+  invalidateAuthCache({ sessionId });
   await query(
     `UPDATE sessions SET active_institution_id = $1 WHERE id = $2 AND revoked_at IS NULL`,
     [institutionId, sessionId]
@@ -306,80 +348,98 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       return res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
     }
 
-    // Check PostgreSQL sessions table to enforce server-side revocation
-    const active = await isSessionActive(session.sessionId, session.userId);
-    if (!active) {
-      return res.status(401).json({ error: 'Session has been revoked or expired. Please sign in again.' });
-    }
-
-    // Verify active institution membership strictly from DB under transaction-local RLS context
     const requestedInstHeader = typeof req.headers['x-institution-id'] === 'string' ? req.headers['x-institution-id'].trim() : '';
     const targetInstId = requestedInstHeader || session.activeInstitutionId;
+    const cacheKey = `${session.sessionId}:${targetInstId}`;
+    const now = Date.now();
+    const cached = authContextCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      req.auth = cached.ctx;
+      return next();
+    }
+    if (cached) {
+      authContextCache.delete(cacheKey);
+    }
 
-    const authLookup = await withClient(
+    // Single round-trip check enforcing session revocation, active tenant membership, and role permissions under RLS context
+    const row = await withClient(
       async (client) => {
-        const memRes = await client.query<{
-          institution_id: string;
-          role_name: string;
-          status: string;
-          email: string;
-          full_name: string;
-          user_is_demo: boolean;
-          inst_is_demo: boolean;
+        const resAuth = await client.query<{
+          session_active: boolean;
+          institution_id: string | null;
+          role_name: string | null;
+          email: string | null;
+          full_name: string | null;
+          user_is_demo: boolean | null;
+          inst_is_demo: boolean | null;
+          permissions: unknown;
         }>(
-          `SELECT m.institution_id, m.role_name, m.status, u.email, u.full_name,
-                  u.is_demo AS user_is_demo, i.is_demo AS inst_is_demo
-           FROM memberships m
-           JOIN users u ON u.id = m.user_id
-           JOIN institutions i ON i.id = m.institution_id
-           WHERE m.user_id = $1 AND m.institution_id = $2 AND m.status = 'Active'`,
-          [session.userId, targetInstId]
+          `SELECT
+             (s.id IS NOT NULL) AS session_active,
+             m.institution_id,
+             m.role_name,
+             u.email,
+             u.full_name,
+             u.is_demo AS user_is_demo,
+             i.is_demo AS inst_is_demo,
+             r.permissions
+           FROM (SELECT $1::text AS sid, $2::text AS uid, $3::text AS iid) p
+           LEFT JOIN sessions s
+             ON s.id = p.sid AND s.user_id = p.uid AND s.revoked_at IS NULL AND s.expires_at > NOW()
+           LEFT JOIN memberships m
+             ON m.user_id = p.uid AND m.institution_id = p.iid AND m.status = 'Active'
+           LEFT JOIN users u
+             ON u.id = m.user_id
+           LEFT JOIN institutions i
+             ON i.id = m.institution_id
+           LEFT JOIN roles r
+             ON r.institution_id = m.institution_id AND r.name = m.role_name`,
+          [session.sessionId!, session.userId, targetInstId]
         );
-        const membership = memRes.rows[0];
-        if (!membership) return null;
-
-        const roleRes = await client.query<{ permissions: unknown }>(
-          `SELECT permissions FROM roles WHERE institution_id = $1 AND name = $2`,
-          [membership.institution_id, membership.role_name]
-        );
-        return { membership, rawPerms: roleRes.rows[0]?.permissions };
+        return resAuth.rows[0] || null;
       },
       { userId: session.userId, institutionId: targetInstId }
     );
 
-    if (!authLookup) {
+    if (!row || !row.session_active) {
+      return res.status(401).json({ error: 'Session has been revoked or expired. Please sign in again.' });
+    }
+    if (!row.institution_id || !row.role_name || !row.email || !row.full_name) {
       return res.status(403).json({ error: 'Access denied: you do not have active membership in this institution.' });
     }
-    const { membership, rawPerms } = authLookup;
-    const isDemo = Boolean(membership.user_is_demo);
+
+    const isDemo = Boolean(row.user_is_demo);
     // Defense-in-depth: demo accounts may never access real (non-demo) institutions
-    if (isDemo && !membership.inst_is_demo) {
+    if (isDemo && !row.inst_is_demo) {
       return res.status(403).json({ error: 'Demo accounts can only access demo institutions.' });
     }
 
     let permissions: string[] = [];
-    if (Array.isArray(rawPerms)) {
-      permissions = rawPerms.map((p) => String(p));
-    } else if (typeof rawPerms === 'string') {
+    if (Array.isArray(row.permissions)) {
+      permissions = row.permissions.map((p) => String(p));
+    } else if (typeof row.permissions === 'string') {
       try {
-        permissions = JSON.parse(rawPerms);
+        permissions = JSON.parse(row.permissions);
       } catch {
         permissions = [];
       }
     }
     permissions = sanitizePermissionsForDemo(permissions, isDemo);
 
-    req.auth = {
+    const ctx: AuthContext = {
       sessionId: session.sessionId,
       userId: session.userId,
-      email: membership.email,
-      fullName: membership.full_name,
-      institutionId: membership.institution_id,
-      roleName: membership.role_name,
+      email: row.email,
+      fullName: row.full_name,
+      institutionId: row.institution_id,
+      roleName: row.role_name,
       permissions,
       isDemo,
     };
 
+    pruneAuthCache(now);
+    authContextCache.set(cacheKey, { ctx, expiresAt: now + AUTH_CACHE_TTL_MS });
+    req.auth = ctx;
     return next();
   } catch (err) {
     return next(err);

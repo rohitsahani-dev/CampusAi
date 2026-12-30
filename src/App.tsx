@@ -1,20 +1,65 @@
-import React, { useEffect, useState } from 'react';
-import { AppShell } from './components/layout/AppShell';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { LandingPage } from './pages/LandingPage';
-import { AuthPages } from './pages/AuthPages';
-import { OverviewPage } from './pages/OverviewPage';
-import { AiAssistantPage } from './pages/AiAssistantPage';
-import { InquiriesPage } from './pages/InquiriesPage';
-import { StudentsPage } from './pages/StudentsPage';
-import { KnowledgeBasePage } from './pages/KnowledgeBasePage';
-import { AnalyticsPage } from './pages/AnalyticsPage';
-import { AutomationsPage } from './pages/AutomationsPage';
-import { TeamPage } from './pages/TeamPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { PublicWidgetPage, WidgetStudioPage } from './pages/WidgetPage';
-import { ThemeOnboardingModal } from './components/onboarding/ThemeOnboardingModal';
 import { apiRequest, setApiAuth } from './services/api';
 import type { AppRoute, Institution, MembershipSummary, UserProfile } from './types';
+
+const AppShell = lazy(() => import('./components/layout/AppShell').then((m) => ({ default: m.AppShell })));
+const AuthPages = lazy(() => import('./pages/AuthPages').then((m) => ({ default: m.AuthPages })));
+const OverviewPage = lazy(() => import('./pages/OverviewPage').then((m) => ({ default: m.OverviewPage })));
+const AiAssistantPage = lazy(() => import('./pages/AiAssistantPage').then((m) => ({ default: m.AiAssistantPage })));
+const InquiriesPage = lazy(() => import('./pages/InquiriesPage').then((m) => ({ default: m.InquiriesPage })));
+const StudentsPage = lazy(() => import('./pages/StudentsPage').then((m) => ({ default: m.StudentsPage })));
+const KnowledgeBasePage = lazy(() => import('./pages/KnowledgeBasePage').then((m) => ({ default: m.KnowledgeBasePage })));
+const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })));
+const AutomationsPage = lazy(() => import('./pages/AutomationsPage').then((m) => ({ default: m.AutomationsPage })));
+const TeamPage = lazy(() => import('./pages/TeamPage').then((m) => ({ default: m.TeamPage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const WidgetStudioPage = lazy(() => import('./pages/WidgetPage').then((m) => ({ default: m.WidgetStudioPage })));
+const PublicWidgetPage = lazy(() => import('./pages/WidgetPage').then((m) => ({ default: m.PublicWidgetPage })));
+const ThemeOnboardingModal = lazy(() =>
+  import('./components/onboarding/ThemeOnboardingModal').then((m) => ({ default: m.ThemeOnboardingModal }))
+);
+
+const SESSION_HINT_KEY = 'campus_ai_has_session';
+
+function setSessionHint(active: boolean) {
+  try {
+    if (active) window.localStorage.setItem(SESSION_HINT_KEY, '1');
+    else window.localStorage.removeItem(SESSION_HINT_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function shouldBlockBootForAuth(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('widget') || params.get('invite') || params.get('autostart') === '1') {
+    return true;
+  }
+  const hash = window.location.hash.replace(/^#/, '');
+  if (hash && WORKSPACE_ROUTES.includes(hash as AppRoute)) return true;
+  try {
+    return window.localStorage.getItem(SESSION_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function RouteFallback({ fullScreen = false }: { fullScreen?: boolean }) {
+  return (
+    <div
+      className={`${
+        fullScreen ? 'min-h-screen' : 'min-h-[320px]'
+      } flex items-center justify-center bg-[#F7F8F6] dark:bg-[#0B0C0D]`}
+    >
+      <div className="flex items-center gap-2 text-xs text-[#626764] dark:text-[#98A09C]">
+        <span className="w-2 h-2 rounded-full bg-[#B7F357] animate-pulse" />
+        Loading view...
+      </div>
+    </div>
+  );
+}
 
 interface AuthBundle {
   token: string;
@@ -69,7 +114,7 @@ function getHashRoute(): AppRoute | null {
 export default function App() {
   const [route, setRoute] = useState<AppRoute>('landing');
   const [darkMode, setDarkMode] = useState<boolean>(readInitialDarkMode);
-  const [booting, setBooting] = useState(true);
+  const [booting, setBooting] = useState<boolean>(shouldBlockBootForAuth);
   const [showThemeOnboarding, setShowThemeOnboarding] = useState(false);
 
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -175,9 +220,12 @@ export default function App() {
       }
     }
 
+    setSessionHint(true);
+
+    let effectiveRoute: AppRoute | undefined = targetRoute;
     if (targetRoute) {
       const preferredDefault = bundle.user.preferences?.defaultRoute;
-      const effectiveRoute =
+      effectiveRoute =
         targetRoute === 'overview' &&
         !options?.isSwitch &&
         preferredDefault &&
@@ -187,9 +235,12 @@ export default function App() {
       navigateTo(effectiveRoute);
     }
 
-    apiRequest<{ kpis: { newInquiriesCount: number } }>('/overview?days=30')
-      .then((res) => setNewInquiriesCount(res.kpis.newInquiriesCount))
-      .catch(() => {});
+    // Avoid duplicate /overview call when navigating directly to Overview (OverviewPage emits the count)
+    if (effectiveRoute !== 'overview') {
+      apiRequest<{ kpis: { newInquiriesCount: number } }>('/overview?days=30')
+        .then((res) => setNewInquiriesCount(res.kpis.newInquiriesCount))
+        .catch(() => {});
+    }
   };
 
   const finishThemeOnboarding = async (theme: 'dark' | 'light') => {
@@ -264,6 +315,7 @@ export default function App() {
     apiRequest<(AuthBundle & { authenticated?: boolean }) | { authenticated: false }>('/auth/me')
       .then(async (res) => {
         if ('authenticated' in res && res.authenticated === false) {
+          setSessionHint(false);
           if (autostart === '1') {
             await handleDemoLogin().catch(() => {});
           }
@@ -317,6 +369,7 @@ export default function App() {
 
   const handleSignOut = async () => {
     await apiRequest('/auth/signout', { method: 'POST' }).catch(() => {});
+    setSessionHint(false);
     setApiAuth(null, null);
     setUser(null);
     setInstitution(null);
@@ -338,14 +391,16 @@ export default function App() {
   if (route === 'public-widget') {
     const targetSlug = widgetSlugOverride || institution?.slug || 'biratnagar-international-college';
     return (
-      <PublicWidgetPage
-        slug={targetSlug}
-        onNavigate={(r) => {
-          setWidgetSlugOverride(null);
-          navigateTo(r);
-        }}
-        isAuthenticated={Boolean(user && institution)}
-      />
+      <Suspense fallback={<RouteFallback fullScreen />}>
+        <PublicWidgetPage
+          slug={targetSlug}
+          onNavigate={(r) => {
+            setWidgetSlugOverride(null);
+            navigateTo(r);
+          }}
+          isAuthenticated={Boolean(user && institution)}
+        />
+      </Suspense>
     );
   }
 
@@ -365,43 +420,47 @@ export default function App() {
   // Auth Pages
   if (route === 'signin' || route === 'signup' || route === 'forgot-password') {
     return (
-      <AuthPages
-        mode={route}
-        initialInviteToken={initialInviteToken || undefined}
-        darkMode={darkMode}
-        onToggleDark={handleToggleDark}
-        onNavigate={(r) => {
-          if (r !== 'signup') setInitialInviteToken(null);
-          navigateTo(r);
-        }}
-        onAuthSuccess={(bundle) => {
-          setInitialInviteToken(null);
-          if (typeof window !== 'undefined' && window.location.search.includes('invite=')) {
-            window.history.replaceState(null, '', window.location.pathname + '#overview');
-          }
-          applyAuthBundle(bundle as AuthBundle, 'overview');
-        }}
-        onDemoLogin={handleDemoLogin}
-      />
+      <Suspense fallback={<RouteFallback fullScreen />}>
+        <AuthPages
+          mode={route}
+          initialInviteToken={initialInviteToken || undefined}
+          darkMode={darkMode}
+          onToggleDark={handleToggleDark}
+          onNavigate={(r) => {
+            if (r !== 'signup') setInitialInviteToken(null);
+            navigateTo(r);
+          }}
+          onAuthSuccess={(bundle) => {
+            setInitialInviteToken(null);
+            if (typeof window !== 'undefined' && window.location.search.includes('invite=')) {
+              window.history.replaceState(null, '', window.location.pathname + '#overview');
+            }
+            applyAuthBundle(bundle as AuthBundle, 'overview');
+          }}
+          onDemoLogin={handleDemoLogin}
+        />
+      </Suspense>
     );
   }
 
   // Protected App Shell
   if (!user || !institution) {
     return (
-      <AuthPages
-        mode="signin"
-        darkMode={darkMode}
-        onToggleDark={handleToggleDark}
-        onNavigate={navigateTo}
-        onAuthSuccess={(bundle) => applyAuthBundle(bundle as AuthBundle, 'overview')}
-        onDemoLogin={handleDemoLogin}
-      />
+      <Suspense fallback={<RouteFallback fullScreen />}>
+        <AuthPages
+          mode="signin"
+          darkMode={darkMode}
+          onToggleDark={handleToggleDark}
+          onNavigate={navigateTo}
+          onAuthSuccess={(bundle) => applyAuthBundle(bundle as AuthBundle, 'overview')}
+          onDemoLogin={handleDemoLogin}
+        />
+      </Suspense>
     );
   }
 
   return (
-    <>
+    <Suspense fallback={<RouteFallback fullScreen />}>
       <AppShell
         activeRoute={route}
         onNavigate={(r) => {
@@ -437,86 +496,93 @@ export default function App() {
         onCreateInstitution={handleCreateInstitution}
         onSignOut={handleSignOut}
       >
-        {route === 'overview' && (
-          <OverviewPage
-            user={user}
-            institution={institution}
-            onNavigate={navigateTo}
-            onSelectConversation={(id) => setSelectedConversationId(id)}
-          />
-        )}
-        {route === 'ai-assistant' && (
-          <AiAssistantPage
-            institution={institution}
-            initialConversationId={selectedConversationId}
-            onNavigate={navigateTo}
-            onInspectDocument={(docId) => {
-              setInspectDocId(docId);
-              navigateTo('knowledge');
-            }}
-          />
-        )}
-        {route === 'inquiries' && (
-          <InquiriesPage
-            institution={institution}
-            initialInquiryId={selectedInquiryId}
-            onCountChange={(n) => setNewInquiriesCount(n)}
-          />
-        )}
-        {route === 'students' && <StudentsPage institution={institution} />}
-        {route === 'knowledge' && (
-          <KnowledgeBasePage
-            institution={institution}
-            initialInspectDocId={inspectDocId}
-          />
-        )}
-        {route === 'analytics' && <AnalyticsPage institution={institution} />}
-        {route === 'automations' && (
-          <AutomationsPage
-            institution={institution}
-            initialWorkflowId={selectedWorkflowId}
-          />
-        )}
-        {route === 'team' && (
-          <TeamPage
-            institution={institution}
-            onInstitutionUpdated={(inst) => setInstitution(inst)}
-          />
-        )}
-        {route === 'settings' && (
-          <SettingsPage
-            user={user}
-            institution={institution}
-            memberships={memberships}
-            roleName={roleName}
-            permissions={permissions}
-            darkMode={darkMode}
-            onToggleDark={handleToggleDark}
-            onSetTheme={(theme) => applyTheme(theme, true)}
-            onUserUpdated={(updated) => setUser(updated)}
-            onInstitutionUpdated={(inst) => setInstitution(inst)}
-            onResetThemeOnboarding={handleResetThemeOnboarding}
-            onSwitchInstitution={handleSwitchInstitution}
-            onSignOut={handleSignOut}
-            onNavigate={navigateTo}
-          />
-        )}
-        {route === 'widget-studio' && (
-          <WidgetStudioPage
-            institution={institution}
-            onInstitutionUpdated={(inst) => setInstitution(inst)}
-            onNavigate={navigateTo}
-          />
-        )}
+        <Suspense fallback={<RouteFallback />}>
+          {route === 'overview' && (
+            <OverviewPage
+              user={user}
+              institution={institution}
+              onNavigate={navigateTo}
+              onSelectConversation={(id) => setSelectedConversationId(id)}
+              onNewInquiriesCountChange={(n) => setNewInquiriesCount(n)}
+            />
+          )}
+          {route === 'ai-assistant' && (
+            <AiAssistantPage
+              institution={institution}
+              initialConversationId={selectedConversationId}
+              onNavigate={navigateTo}
+              onInspectDocument={(docId) => {
+                setInspectDocId(docId);
+                navigateTo('knowledge');
+              }}
+            />
+          )}
+          {route === 'inquiries' && (
+            <InquiriesPage
+              institution={institution}
+              initialInquiryId={selectedInquiryId}
+              onCountChange={(n) => setNewInquiriesCount(n)}
+            />
+          )}
+          {route === 'students' && <StudentsPage institution={institution} />}
+          {route === 'knowledge' && (
+            <KnowledgeBasePage
+              institution={institution}
+              initialInspectDocId={inspectDocId}
+            />
+          )}
+          {route === 'analytics' && <AnalyticsPage institution={institution} />}
+          {route === 'automations' && (
+            <AutomationsPage
+              institution={institution}
+              initialWorkflowId={selectedWorkflowId}
+            />
+          )}
+          {route === 'team' && (
+            <TeamPage
+              institution={institution}
+              onInstitutionUpdated={(inst) => setInstitution(inst)}
+            />
+          )}
+          {route === 'settings' && (
+            <SettingsPage
+              user={user}
+              institution={institution}
+              memberships={memberships}
+              roleName={roleName}
+              permissions={permissions}
+              darkMode={darkMode}
+              onToggleDark={handleToggleDark}
+              onSetTheme={(theme) => applyTheme(theme, true)}
+              onUserUpdated={(updated) => setUser(updated)}
+              onInstitutionUpdated={(inst) => setInstitution(inst)}
+              onResetThemeOnboarding={handleResetThemeOnboarding}
+              onSwitchInstitution={handleSwitchInstitution}
+              onSignOut={handleSignOut}
+              onNavigate={navigateTo}
+            />
+          )}
+          {route === 'widget-studio' && (
+            <WidgetStudioPage
+              institution={institution}
+              onInstitutionUpdated={(inst) => setInstitution(inst)}
+              onNavigate={navigateTo}
+            />
+          )}
+        </Suspense>
       </AppShell>
 
-      <ThemeOnboardingModal
-        open={showThemeOnboarding}
-        initialTheme={user.themePreference === 'light' ? 'light' : 'dark'}
-        onPreviewTheme={(theme) => setDarkMode(theme === 'dark')}
-        onComplete={finishThemeOnboarding}
-        onSkip={() => finishThemeOnboarding(darkMode ? 'dark' : 'light')}
-      />
-    </>
+      {showThemeOnboarding && (
+        <Suspense fallback={null}>
+          <ThemeOnboardingModal
+            open={showThemeOnboarding}
+            initialTheme={user.themePreference === 'light' ? 'light' : 'dark'}
+            onPreviewTheme={(theme) => setDarkMode(theme === 'dark')}
+            onComplete={finishThemeOnboarding}
+            onSkip={() => finishThemeOnboarding(darkMode ? 'dark' : 'light')}
+          />
+        </Suspense>
+      )}
+    </Suspense>
   );
 }

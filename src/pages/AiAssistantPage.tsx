@@ -20,6 +20,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Button, Card, Modal } from '../components/ui/Primitives';
+import { EditorialImage } from '../components/ui/EditorialImage';
 import { apiRequest, streamSsePost } from '../services/api';
 import type { AppRoute, ChatMessage, Citation, Conversation, Institution } from '../types';
 import { formatRelativeTime } from '../utils/format';
@@ -576,10 +577,30 @@ export function AiAssistantPage({
         {/* Messages */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-[#FAFAF8]/60 dark:bg-[#0F100F]/40">
           {messages.length === 0 ? (
-            <div className="py-10 text-center space-y-3">
-              <p className="text-sm font-semibold">Start a grounded conversation</p>
-              <p className="text-xs text-[#777B78] max-w-md mx-auto">
-                Answers are generated strictly from {institution.name}’s Knowledge Base with verifiable source citations.
+            <div className="max-w-lg mx-auto py-4 space-y-4">
+              <div className="group relative rounded-2xl overflow-hidden border border-[#E3E6E1] dark:border-[#262A2D] bg-[#131517] h-[180px] flex flex-col justify-end">
+                <EditorialImage
+                  src="/src/assets/images/landing_library_collaboration_1798378730214.jpg"
+                  alt="University students collaborating in a modern campus library"
+                  priority
+                  className="absolute inset-0 w-full h-full"
+                  imgClassName="opacity-60 group-hover:scale-[1.03]"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0B0C0D]/92 via-[#0B0C0D]/55 to-transparent pointer-events-none" />
+                <div className="relative z-10 p-5 space-y-1 text-left">
+                  <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[#B7F357]">
+                    {institution.assistant_name} · Grounded RAG
+                  </p>
+                  <p className="font-display text-base font-bold text-white">
+                    Start a grounded conversation
+                  </p>
+                  <p className="text-xs text-[#D4D8D5] leading-snug">
+                    Answers are generated strictly from {institution.name}’s Knowledge Base with verifiable source citations.
+                  </p>
+                </div>
+              </div>
+              <p className="text-[11px] text-center text-[#626764] dark:text-[#98A09C]">
+                Choose a suggested prompt below or ask any admissions, program, or policy question.
               </p>
             </div>
           ) : (
@@ -765,7 +786,17 @@ export function AiAssistantPage({
                   </Button>
                 </div>
               ) : (
-                <p className="text-xs text-[#777B78]">Ask a question to inspect retrieved institutional sources.</p>
+                <div className="rounded-xl overflow-hidden border border-[#E3E6E1] dark:border-[#262A2D] bg-[#F7F8F6] dark:bg-[#1B1E21]">
+                  <EditorialImage
+                    src="/src/assets/images/onboarding_study_lounge_1798378722887.jpg"
+                    alt="Modern campus study lounge"
+                    className="aspect-[16/9] w-full"
+                    caption="Illustrative scene"
+                  />
+                  <p className="p-3 text-[11px] text-[#626764] dark:text-[#98A09C] leading-relaxed">
+                    Ask a question to inspect retrieved institutional sources and page citations right here.
+                  </p>
+                </div>
               )}
 
               <div className="space-y-2">

@@ -15,6 +15,7 @@ import {
   Link2,
 } from 'lucide-react';
 import { Button, Card, KpiCard, Modal, StatusText } from '../components/ui/Primitives';
+import { PageHeroBanner } from '../components/ui/EditorialImage';
 import { apiRequest } from '../services/api';
 import type { AuditLog, Institution, RoleDefinition, TeamMember } from '../types';
 import { formatRelativeTime } from '../utils/format';
@@ -268,36 +269,35 @@ export function TeamPage({
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <p className="text-xs text-[#777B78] mb-0.5">Dashboard / Team</p>
-          <h1 className="font-display text-2xl font-bold tracking-tight">Team & Access</h1>
-          <p className="text-xs text-[#777B78] mt-0.5">
-            Manage {institution.name}’s staff, assign roles, and enforce backend permissions.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-[#777B78] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search team members..."
-              className="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-[#E9EAE6] dark:border-[#2A2C29] bg-white dark:bg-[#171817]"
-            />
-          </div>
-          <Button
-            variant="lime"
-            size="sm"
-            onClick={() => document.getElementById('invite-email-input')?.focus()}
-          >
-            <UserPlus className="w-4 h-4" /> Invite Member
-          </Button>
-        </div>
-      </div>
+      <PageHeroBanner
+        imageSrc="/src/assets/images/faculty_mentoring_students_1798605518245.jpg"
+        imageAlt="Faculty professor mentoring graduate students at a seminar table"
+        imageClassName="object-[50%_44%]"
+        breadcrumb="Dashboard / Team"
+        title="Team & Access"
+        subtitle={`Manage ${institution.name}’s staff, assign roles, and enforce backend permissions.`}
+        actions={
+          <>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[#98A09C] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search team members..."
+                className="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-white/15 bg-[#131517]/90 text-white placeholder:text-[#98A09C] focus:outline-none focus:border-[#B7F357]"
+              />
+            </div>
+            <Button
+              variant="lime"
+              size="sm"
+              onClick={() => document.getElementById('invite-email-input')?.focus()}
+            >
+              <UserPlus className="w-4 h-4" /> Invite Member
+            </Button>
+          </>
+        }
+      />
 
       {actionBanner && (
         <div

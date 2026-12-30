@@ -35,42 +35,61 @@ export class ApiError extends Error {
   }
 }
 
+const inFlightGets = new Map<string, Promise<unknown>>();
+
 export async function apiRequest<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const headers = new Headers(options.headers || {});
-  if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
-  }
-  if (memoryToken) {
-    headers.set('Authorization', `Bearer ${memoryToken}`);
-  }
-  if (memoryInstitutionId) {
-    headers.set('X-Institution-Id', memoryInstitutionId);
+  const method = (options.method || 'GET').toUpperCase();
+  const canDedup = method === 'GET' && !options.signal;
+  const dedupKey = canDedup ? `${memoryInstitutionId || 'anon'}:${path}` : '';
+  if (canDedup) {
+    const existing = inFlightGets.get(dedupKey);
+    if (existing) return existing as Promise<T>;
   }
 
-  const res = await fetch(`/api${path}`, {
-    ...options,
-    headers,
-    credentials: 'include',
-  });
-
-  const contentType = res.headers.get('content-type') || '';
-  if (!res.ok) {
-    let errMessage = `Request failed (${res.status})`;
-    if (contentType.includes('application/json')) {
-      const data = await res.json().catch(() => null);
-      if (data?.error) errMessage = data.error;
+  const run = async (): Promise<T> => {
+    const headers = new Headers(options.headers || {});
+    if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
     }
-    throw new ApiError(errMessage, res.status);
-  }
+    if (memoryToken) {
+      headers.set('Authorization', `Bearer ${memoryToken}`);
+    }
+    if (memoryInstitutionId) {
+      headers.set('X-Institution-Id', memoryInstitutionId);
+    }
 
-  if (contentType.includes('text/csv')) {
-    return (await res.text()) as unknown as T;
-  }
+    const res = await fetch(`/api${path}`, {
+      ...options,
+      headers,
+      credentials: 'include',
+    });
 
-  return res.json() as Promise<T>;
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok) {
+      let errMessage = `Request failed (${res.status})`;
+      if (contentType.includes('application/json')) {
+        const data = await res.json().catch(() => null);
+        if (data?.error) errMessage = data.error;
+      }
+      throw new ApiError(errMessage, res.status);
+    }
+
+    if (contentType.includes('text/csv')) {
+      return (await res.text()) as unknown as T;
+    }
+
+    return res.json() as Promise<T>;
+  };
+
+  if (!canDedup) return run();
+  const promise = run().finally(() => {
+    inFlightGets.delete(dedupKey);
+  });
+  inFlightGets.set(dedupKey, promise);
+  return promise;
 }
 
 export interface SseStreamHandlers<TDone> {

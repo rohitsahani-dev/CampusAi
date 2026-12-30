@@ -22,6 +22,7 @@ import {
   Cell,
 } from 'recharts';
 import { Button, Card, KpiCard } from '../components/ui/Primitives';
+import { PageHeroBanner } from '../components/ui/EditorialImage';
 import { apiRequest, getApiToken } from '../services/api';
 import type { Institution } from '../types';
 import { formatUsdEstimate } from '../utils/format';
@@ -119,42 +120,40 @@ export function AnalyticsPage({ institution }: { institution: Institution }) {
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <p className="text-xs text-[#777B78] mb-0.5">Dashboard / Analytics</p>
-          <h1 className="font-display text-2xl font-bold tracking-tight">Institution Analytics</h1>
-          <p className="text-xs text-[#777B78] mt-0.5">
-            Understand student engagement, admission performance, and AI impact across {institution.name}.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#E9EAE6] dark:border-[#2A2C29] bg-white dark:bg-[#171817] text-xs font-medium">
-            <Calendar className="w-3.5 h-3.5 text-[#777B78]" />
-            <select
-              aria-label="Analytics timeframe"
-              value={days}
-              onChange={(e) => setDays(Number(e.target.value))}
-              className="bg-transparent focus:outline-none cursor-pointer"
+      <PageHeroBanner
+        imageSrc="/src/assets/images/computer_science_lab_1798605517324.jpg"
+        imageAlt="Students working in a contemporary university computer science lab"
+        breadcrumb="Dashboard / Analytics"
+        title="Institution Analytics"
+        subtitle={`Understand student engagement, admission performance, and AI impact across ${institution.name}.`}
+        actions={
+          <>
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-white/15 bg-[#131517]/90 text-white text-xs font-medium">
+              <Calendar className="w-3.5 h-3.5 text-[#C5C9C6]" />
+              <select
+                aria-label="Analytics timeframe"
+                value={days}
+                onChange={(e) => setDays(Number(e.target.value))}
+                className="bg-transparent focus:outline-none cursor-pointer [&>option]:bg-[#131517] [&>option]:text-white"
+              >
+                <option value={7}>Last 7 Days</option>
+                <option value={30}>Last 30 Days</option>
+                <option value={90}>Last 90 Days</option>
+              </select>
+            </div>
+            <Button
+              variant={comparePrev ? 'lime' : 'secondary'}
+              size="sm"
+              onClick={() => setComparePrev((p) => !p)}
             >
-              <option value={7}>Last 7 Days</option>
-              <option value={30}>Last 30 Days</option>
-              <option value={90}>Last 90 Days</option>
-            </select>
-          </div>
-          <Button
-            variant={comparePrev ? 'lime' : 'secondary'}
-            size="sm"
-            onClick={() => setComparePrev((p) => !p)}
-          >
-            Compare: Prev. {days} Days
-          </Button>
-          <Button variant="primary" size="sm" onClick={handleExportCsv} disabled={exporting}>
-            <Download className="w-3.5 h-3.5" /> {exporting ? 'Exporting...' : 'Export Report'}
-          </Button>
-        </div>
-      </div>
+              Compare: Prev. {days} Days
+            </Button>
+            <Button variant="secondary" size="sm" onClick={handleExportCsv} disabled={exporting}>
+              <Download className="w-3.5 h-3.5" /> {exporting ? 'Exporting...' : 'Export Report'}
+            </Button>
+          </>
+        }
+      />
 
       {exportError && (
         <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300 flex items-center justify-between gap-2">
@@ -240,7 +239,7 @@ export function AnalyticsPage({ institution }: { institution: Institution }) {
                         <stop offset="95%" stopColor="#B7F357" stopOpacity={0.0} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E9EAE6" vertical={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148, 163, 184, 0.16)" vertical={false} />
                     <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#777B78' }} tickLine={false} axisLine={false} minTickGap={22} />
                     <YAxis tick={{ fontSize: 11, fill: '#777B78' }} tickLine={false} axisLine={false} />
                     <Tooltip
@@ -252,8 +251,8 @@ export function AnalyticsPage({ institution }: { institution: Institution }) {
                         fontSize: '12px',
                       }}
                     />
-                    <Area type="monotone" dataKey="total" name="Total" stroke="#8B7CF6" strokeWidth={2.2} fill="url(#anaViolet)" />
-                    <Area type="monotone" dataKey="aiResolved" name="AI-Resolved" stroke="#84CC16" strokeWidth={2.2} fill="url(#anaLime)" />
+                    <Area type="monotone" dataKey="total" name="Total" stroke="#8B7CF6" strokeWidth={2.2} fill="url(#anaViolet)" animationDuration={220} />
+                    <Area type="monotone" dataKey="aiResolved" name="AI-Resolved" stroke="#84CC16" strokeWidth={2.2} fill="url(#anaLime)" animationDuration={220} />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
@@ -269,7 +268,7 @@ export function AnalyticsPage({ institution }: { institution: Institution }) {
                   <div className="w-40 h-40 relative shrink-0">
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
-                        <Pie data={data.sources} dataKey="count" innerRadius={46} outerRadius={68} paddingAngle={3} stroke="none">
+                        <Pie data={data.sources} dataKey="count" innerRadius={46} outerRadius={68} paddingAngle={3} stroke="none" animationDuration={220}>
                           {data.sources.map((s) => (
                             <Cell key={s.name} fill={s.color} />
                           ))}

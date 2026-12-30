@@ -17,6 +17,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Button, Card, EmptyState, KpiCard, Modal, StatusText } from '../components/ui/Primitives';
+import { EditorialImage, PageHeroBanner } from '../components/ui/EditorialImage';
 import { apiRequest } from '../services/api';
 import type { Inquiry, InquiryNote, Institution } from '../types';
 import { formatRelativeTime } from '../utils/format';
@@ -291,18 +292,20 @@ export function InquiriesPage({
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <p className="text-xs text-[#777B78] mb-0.5">Dashboard / Inquiries</p>
-          <h1 className="font-display text-2xl font-bold tracking-tight">Student Inquiries</h1>
-          <p className="text-xs text-[#777B78] mt-0.5">Manage and track all prospective student inquiries and leads.</p>
-        </div>
-        <Button variant="primary" onClick={() => setNewModalOpen(true)}>
-          <Plus className="w-4 h-4" />
-          New Inquiry
-        </Button>
-      </div>
+      <PageHeroBanner
+        imageSrc="/src/assets/images/student_counseling_session_1798605517052.jpg"
+        imageAlt="University admissions counselor meeting with a prospective student"
+        imageClassName="object-[50%_32%]"
+        breadcrumb="Dashboard / Inquiries"
+        title="Student Inquiries"
+        subtitle="Manage and track all prospective student inquiries and leads."
+        actions={
+          <Button variant="lime" size="sm" onClick={() => setNewModalOpen(true)}>
+            <Plus className="w-4 h-4" />
+            New Inquiry
+          </Button>
+        }
+      />
 
       {/* 4 KPI Cards */}
       <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -383,12 +386,22 @@ export function InquiriesPage({
           {loading ? (
             <div className="p-8 text-center text-xs text-[#777B78]">Loading inquiries...</div>
           ) : inquiries.length === 0 ? (
-            <EmptyState
-              icon={<Users className="w-5 h-5" />}
-              title="No inquiries match your filter"
-              description="Adjust your search or create a new student inquiry to start tracking admissions."
-              action={<Button size="sm" onClick={() => setNewModalOpen(true)}>+ New Inquiry</Button>}
-            />
+            <div className="pt-6 px-6">
+              <div className="max-w-sm mx-auto">
+                <EditorialImage
+                  src="/src/assets/images/student_counseling_session_1798605517052.jpg"
+                  alt="Admissions counselor guiding a student"
+                  className="aspect-[4/3] max-h-[180px] w-full rounded-xl border border-[#E3E6E1] dark:border-[#262A2D]"
+                  caption="Illustrative scene"
+                />
+              </div>
+              <EmptyState
+                icon={<Users className="w-5 h-5" />}
+                title="No inquiries match your filter"
+                description="Adjust your search or create a new student inquiry to start tracking admissions."
+                action={<Button size="sm" onClick={() => setNewModalOpen(true)}>+ New Inquiry</Button>}
+              />
+            </div>
           ) : (
             <>
               {/* Desktop Table */}

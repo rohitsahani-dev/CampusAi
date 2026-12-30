@@ -75,6 +75,12 @@
     color 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* Defer offscreen section layout/paint work for smoother scrolling */
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 640px;
+}
+
 /* Custom subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;

@@ -43,13 +43,30 @@ async function startServer() {
   if (process.env.NODE_ENV === 'production') {
     const serverDir = path.dirname(fileURLToPath(import.meta.url));
     const distDir = path.resolve(serverDir, 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          const normalized = filePath.replace(/\\/g, '/');
+          if (normalized.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else if (normalized.includes('/assets/') && !normalized.includes('/aistudio/')) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (normalized.includes('/src/assets/images/')) {
+            res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=86400');
+          }
+        },
+      })
+    );
     app.get('*', (req, res) => {
       if (req.path === '/api' || req.path.startsWith('/api/')) {
         return res.status(404).json({ error: 'API endpoint not found.' });
       }
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
+        res.setHeader('Cache-Control', 'no-cache');
         return res.sendFile(indexFile);
       }
       return res.status(404).send('Build artifacts not found.');

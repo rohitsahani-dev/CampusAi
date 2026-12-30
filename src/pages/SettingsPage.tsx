@@ -1172,7 +1172,7 @@ export function SettingsPage({
                     />
                   </div>
 
-                  <div className="relative h-32 sm:h-40 w-full rounded-xl overflow-hidden border border-[#E3E6E1] dark:border-[#262A2D] bg-[#EFF1ED] dark:bg-[#1B1E21] flex items-center justify-center">
+                  <div className="relative h-32 sm:h-40 w-full rounded-xl overflow-hidden border border-[#E3E6E1] dark:border-[#262A2D] bg-[#131517] flex items-center justify-center">
                     {pendingBannerUrl || form.banner_url ? (
                       <img
                         src={pendingBannerUrl || form.banner_url}
@@ -1181,10 +1181,21 @@ export function SettingsPage({
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <div className="text-center text-[#626764] dark:text-[#98A09C] px-4">
-                        <ImageIcon className="w-6 h-6 mx-auto mb-1 opacity-60" />
-                        <p className="text-[11px]">No custom banner uploaded (Overview shows a generic campus placeholder).</p>
-                      </div>
+                      <>
+                        <img
+                          src="/src/assets/images/institution_cover_default_1798378722100.jpg"
+                          alt="Default illustrative campus cover preview"
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          className="absolute inset-0 w-full h-full object-cover opacity-35"
+                        />
+                        <div className="absolute inset-0 bg-[#0B0C0D]/55" aria-hidden="true" />
+                        <div className="relative z-10 text-center text-[#E3E6E1] px-4">
+                          <ImageIcon className="w-5 h-5 mx-auto mb-1 opacity-85" />
+                          <p className="text-[11px] font-medium">Illustrative default campus cover</p>
+                          <p className="text-[10.5px] text-[#C5C9C6] mt-0.5">Upload a custom banner to replace it on Overview.</p>
+                        </div>
+                      </>
                     )}
                   </div>
 

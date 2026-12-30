@@ -24,6 +24,7 @@ import {
   Cell,
 } from 'recharts';
 import { Button, Card, KpiCard } from '../components/ui/Primitives';
+import { EditorialImage } from '../components/ui/EditorialImage';
 import { InstitutionLogo } from '../components/ui/InstitutionAvatar';
 import { apiRequest } from '../services/api';
 import type { AppRoute, Institution, UserProfile } from '../types';
@@ -61,11 +62,13 @@ export function OverviewPage({
   institution,
   onNavigate,
   onSelectConversation,
+  onNewInquiriesCountChange,
 }: {
   user: UserProfile;
   institution: Institution;
   onNavigate: (route: AppRoute) => void;
   onSelectConversation: (convId: string) => void;
+  onNewInquiriesCountChange?: (count: number) => void;
 }) {
   const [days, setDays] = useState(30);
   const [data, setData] = useState<OverviewResponse | null>(null);
@@ -76,7 +79,12 @@ export function OverviewPage({
     setLoading(true);
     setLoadError('');
     apiRequest<OverviewResponse>(`/overview?days=${days}`)
-      .then(setData)
+      .then((res) => {
+        setData(res);
+        if (days === 30 && onNewInquiriesCountChange) {
+          onNewInquiriesCountChange(res.kpis.newInquiriesCount);
+        }
+      })
       .catch((err) => setLoadError(err instanceof Error ? err.message : 'Unable to load overview data.'))
       .finally(() => setLoading(false));
   };
@@ -96,9 +104,9 @@ export function OverviewPage({
           src={institution.banner_url || DEFAULT_INSTITUTION_COVER}
           alt={hasCustomBanner ? `${institution.name} banner` : 'Illustrative modern university campus'}
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover opacity-35 dark:opacity-30"
+          className="absolute inset-0 w-full h-full object-cover opacity-50 dark:opacity-45"
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#0B0C0D]/92 via-[#0B0C0D]/75 to-[#0B0C0D]/45" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#0B0C0D]/92 via-[#0B0C0D]/76 to-[#0B0C0D]/45" />
 
         <div className="relative z-10 p-4 sm:p-5 lg:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
@@ -262,6 +270,7 @@ export function OverviewPage({
                       stroke="#84CC16"
                       strokeWidth={2.2}
                       fill="url(#overviewLime)"
+                      animationDuration={220}
                     />
                     <Area
                       type="monotone"
@@ -270,6 +279,7 @@ export function OverviewPage({
                       stroke="#8B7CF6"
                       strokeWidth={1.8}
                       fillOpacity={0}
+                      animationDuration={220}
                     />
                   </AreaChart>
                 </ResponsiveContainer>
@@ -407,6 +417,7 @@ export function OverviewPage({
                         outerRadius={60}
                         paddingAngle={3}
                         stroke="none"
+                        animationDuration={220}
                       >
                         {data.aiUsageBreakdown.map((entry) => (
                           <Cell key={entry.name} fill={entry.color} />
@@ -457,6 +468,71 @@ export function OverviewPage({
                   Upload Docs
                 </button>
               </div>
+            </div>
+          </div>
+
+          {/* Campus Spaces Visual Quick Links */}
+          <div className="space-y-2.5 pt-1">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-sm font-semibold">Explore Workspace Spaces</h2>
+              <span className="text-[11px] text-[#626764] dark:text-[#98A09C]">
+                Illustrative campus scenes
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {[
+                {
+                  route: 'knowledge' as AppRoute,
+                  src: '/src/assets/images/university_library_interior_1798605518639.jpg',
+                  alt: 'Modern university library reading room',
+                  eyebrow: 'Knowledge Base',
+                  title: 'Library & Handbooks',
+                  desc: `${data.kpis.indexedDocs} verified sources ready for AI grounding.`,
+                },
+                {
+                  route: 'students' as AppRoute,
+                  src: '/src/assets/images/campus_lecture_hall_1798605517424.jpg',
+                  alt: 'Modern university lecture hall with daylight windows',
+                  eyebrow: 'Student Pipeline',
+                  title: 'Applicants & Cohorts',
+                  desc: 'Guide prospective students from first inquiry to enrollment.',
+                },
+                {
+                  route: 'analytics' as AppRoute,
+                  src: '/src/assets/images/computer_science_lab_1798605517324.jpg',
+                  alt: 'Contemporary university computer science lab',
+                  eyebrow: 'Institution Insights',
+                  title: 'Analytics & AI Impact',
+                  desc: `${data.kpis.aiResolutionRate}% grounded resolution across active chats.`,
+                },
+              ].map((space) => (
+                <button
+                  key={space.title}
+                  type="button"
+                  onClick={() => onNavigate(space.route)}
+                  className="group relative rounded-2xl overflow-hidden border border-[#E3E6E1] dark:border-[#262A2D] bg-[#131517] text-left h-[148px] cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#B7F357]"
+                >
+                  <EditorialImage
+                    src={space.src}
+                    alt={space.alt}
+                    className="absolute inset-0 w-full h-full"
+                    imgClassName="opacity-65 group-hover:scale-[1.04]"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#0B0C0D]/92 via-[#0B0C0D]/55 to-[#0B0C0D]/20 pointer-events-none" />
+                  <div className="relative z-10 h-full flex flex-col justify-end p-4">
+                    <p className="text-[10.5px] font-medium text-[#B7F357] tracking-wide">
+                      {space.eyebrow}
+                    </p>
+                    <p className="font-display text-sm font-bold text-white flex items-center justify-between gap-2 mt-0.5">
+                      <span>{space.title}</span>
+                      <ArrowRight className="w-3.5 h-3.5 text-[#D4D8D5] transition-transform duration-300 group-hover:translate-x-1" />
+                    </p>
+                    <p className="text-[11px] text-[#D4D8D5] mt-0.5 line-clamp-1">
+                      {space.desc}
+                    </p>
+                  </div>
+                </button>
+              ))}
             </div>
           </div>
         </>

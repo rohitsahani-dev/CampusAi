@@ -12,44 +12,17 @@ function asyncHandler(fn: (req: Request, res: Response, next: NextFunction) => P
   };
 }
 
-async function buildInquirySeries(institutionId: string, days: number) {
-  const { inqRes, convRes, escRes, dailyInqRes, dailyConvRes } = await withClient(
-    async (client) => {
-      const [iRes, cRes, eRes, dInq, dConv] = await Promise.all([
-        client.query<{ c: string }>('SELECT COUNT(*)::text AS c FROM inquiries WHERE institution_id = $1', [institutionId]),
-        client.query<{ c: string }>('SELECT COUNT(*)::text AS c FROM conversations WHERE institution_id = $1', [institutionId]),
-        client.query<{ c: string }>(
-          'SELECT COUNT(*)::text AS c FROM conversations WHERE institution_id = $1 AND escalated = TRUE',
-          [institutionId]
-        ),
-        client.query<{ day: string; c: string }>(
-          `SELECT TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, COUNT(*)::text AS c
-           FROM inquiries
-           WHERE institution_id = $1 AND created_at >= NOW() - ($2::text || ' days')::interval
-           GROUP BY day`,
-          [institutionId, String(days)]
-        ),
-        client.query<{ day: string; total: string; resolved: string }>(
-          `SELECT TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
-                  COUNT(*)::text AS total,
-                  SUM(CASE WHEN escalated = FALSE THEN 1 ELSE 0 END)::text AS resolved
-           FROM conversations
-           WHERE institution_id = $1 AND created_at >= NOW() - ($2::text || ' days')::interval
-           GROUP BY day`,
-          [institutionId, String(days)]
-        ),
-      ]);
-      return { inqRes: iRes, convRes: cRes, escRes: eRes, dailyInqRes: dInq, dailyConvRes: dConv };
-    },
-    { institutionId }
+function formatInquirySeries(
+  days: number,
+  totalConv: number,
+  escalations: number,
+  dailyInqRows: Array<{ day: string; c: string | number }>,
+  dailyConvRows: Array<{ day: string; total: string | number; resolved: string | number }>
+) {
+  const inqMap = new Map(dailyInqRows.map((r) => [r.day, Number(r.c)]));
+  const convMap = new Map(
+    dailyConvRows.map((r) => [r.day, { total: Number(r.total), resolved: Number(r.resolved) }])
   );
-
-  const totalInq = Number(inqRes.rows[0]?.c || 0);
-  const totalConv = Number(convRes.rows[0]?.c || 0);
-  const escalations = Number(escRes.rows[0]?.c || 0);
-
-  const inqMap = new Map(dailyInqRes.rows.map((r) => [r.day, Number(r.c)]));
-  const convMap = new Map(dailyConvRes.rows.map((r) => [r.day, { total: Number(r.total), resolved: Number(r.resolved) }]));
   const baselineRate = totalConv > 0 ? Math.max(0, Math.min(100, ((totalConv - escalations) / totalConv) * 100)) : 100;
 
   const points: Array<{ date: string; total: number; aiResolved: number; resolutionRate: number }> = [];
@@ -58,18 +31,14 @@ async function buildInquirySeries(institutionId: string, days: number) {
     const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - i));
     const isoDay = d.toISOString().slice(0, 10);
     const label = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-    const dayInq = inqMap.get(isoDay) || 0;
+    const total = inqMap.get(isoDay) || 0;
     const dayConv = convMap.get(isoDay) || { total: 0, resolved: 0 };
-    const total = dayInq;
     const aiResolved = dayConv.resolved;
     const resolutionRate = dayConv.total > 0
       ? Number(((dayConv.resolved / dayConv.total) * 100).toFixed(1))
       : Number(baselineRate.toFixed(1));
     points.push({ date: label, total, aiResolved, resolutionRate });
   }
-
-  // Keep reference variable visible for clarity
-  void totalInq;
   return points;
 }
 
@@ -81,64 +50,81 @@ router.get(
     const instId = req.auth!.institutionId;
     const rangeDays = Math.min(90, Math.max(7, Number(req.query.days) || 30));
 
-    const data = await withClient(
+    // Single round-trip CTE query replaces 12 sequential queries across 2 transactions
+    const row = await withClient(
       async (client) => {
-        const [inqRes, convRes, popularRes, auditRes, notifRes, docRes, titleRes] = await Promise.all([
-          client.query<{ status: string; source: string; course_interest: string; is_demo: boolean }>(
-            'SELECT status, source, course_interest, is_demo FROM inquiries WHERE institution_id = $1',
-            [instId]
-          ),
-          client.query<{ total: string; resolved: string }>(
-            `SELECT COUNT(*)::text AS total,
-                    COALESCE(SUM(CASE WHEN escalated = FALSE THEN 1 ELSE 0 END), 0)::text AS resolved
-             FROM conversations WHERE institution_id = $1`,
-            [instId]
-          ),
-          // PostgreSQL-standard DISTINCT ON replaces SQLite's non-standard GROUP BY c.id
-          client.query<{ id: string; title: string; question: string; updated_at: Date }>(
-            `SELECT DISTINCT ON (c.id) c.id, c.title, m.content AS question, c.updated_at
-             FROM conversations c
-             JOIN messages m ON m.conversation_id = c.id AND m.institution_id = c.institution_id AND m.role = 'user'
-             WHERE c.institution_id = $1
-             ORDER BY c.id, m.created_at DESC`,
-            [instId]
-          ),
-          client.query<Record<string, unknown>>(
-            `SELECT id, actor_name, action, target, created_at
-             FROM audit_logs WHERE institution_id = $1 ORDER BY created_at DESC LIMIT 5`,
-            [instId]
-          ),
-          client.query<Record<string, unknown>>(
-            `SELECT id, title, description, category, created_at
-             FROM notifications WHERE institution_id = $1 ORDER BY created_at DESC LIMIT 5`,
-            [instId]
-          ),
-          client.query<{ c: string }>(
-            "SELECT COUNT(*)::text AS c FROM knowledge_sources WHERE institution_id = $1 AND status = 'Indexed'",
-            [instId]
-          ),
-          client.query<{ title: string }>('SELECT title FROM conversations WHERE institution_id = $1', [instId]),
-        ]);
-
-        const popularQuestions = popularRes.rows
-          .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
-          .slice(0, 5)
-          .map((r) => serializeRecordWithDemo(r as unknown as Record<string, unknown>));
-
-        return {
-          inquiries: inqRes.rows,
-          convCounts: convRes.rows[0],
-          popularQuestions,
-          recentAudit: auditRes.rows.map(serializeRecordWithDemo),
-          recentNotifs: notifRes.rows.map(serializeRecordWithDemo),
-          docCount: Number(docRes.rows[0]?.c || 0),
-          convTitles: titleRes.rows,
-        };
+        const result = await client.query<{
+          inquiries: Array<{ status: string; source: string; course_interest: string; is_demo: boolean }>;
+          conv_total: string;
+          conv_resolved: string;
+          popular_questions: Array<{ id: string; title: string; question: string; updated_at: string }>;
+          recent_audit: Array<Record<string, unknown>>;
+          recent_notifs: Array<Record<string, unknown>>;
+          doc_count: string;
+          conv_titles: string[];
+          daily_inq: Array<{ day: string; c: string }>;
+          daily_conv: Array<{ day: string; total: string; resolved: string }>;
+        }>(
+          `SELECT
+             COALESCE((
+               SELECT json_agg(json_build_object('status', status, 'source', source, 'course_interest', course_interest, 'is_demo', is_demo))
+               FROM inquiries WHERE institution_id = $1
+             ), '[]'::json) AS inquiries,
+             (SELECT COUNT(*)::text FROM conversations WHERE institution_id = $1) AS conv_total,
+             COALESCE((SELECT SUM(CASE WHEN escalated = FALSE THEN 1 ELSE 0 END)::text FROM conversations WHERE institution_id = $1), '0') AS conv_resolved,
+             COALESCE((
+               SELECT json_agg(pq) FROM (
+                 SELECT id, title, question, updated_at FROM (
+                   SELECT DISTINCT ON (c.id) c.id, c.title, m.content AS question, c.updated_at
+                   FROM conversations c
+                   JOIN messages m ON m.conversation_id = c.id AND m.institution_id = c.institution_id AND m.role = 'user'
+                   WHERE c.institution_id = $1
+                   ORDER BY c.id, m.created_at DESC
+                 ) latest
+                 ORDER BY updated_at DESC
+                 LIMIT 5
+               ) pq
+             ), '[]'::json) AS popular_questions,
+             COALESCE((
+               SELECT json_agg(a) FROM (
+                 SELECT id, actor_name, action, target, created_at
+                 FROM audit_logs WHERE institution_id = $1 ORDER BY created_at DESC LIMIT 5
+               ) a
+             ), '[]'::json) AS recent_audit,
+             COALESCE((
+               SELECT json_agg(n) FROM (
+                 SELECT id, title, description, category, created_at
+                 FROM notifications WHERE institution_id = $1 ORDER BY created_at DESC LIMIT 5
+               ) n
+             ), '[]'::json) AS recent_notifs,
+             (SELECT COUNT(*)::text FROM knowledge_sources WHERE institution_id = $1 AND status = 'Indexed') AS doc_count,
+             COALESCE((SELECT json_agg(title) FROM conversations WHERE institution_id = $1), '[]'::json) AS conv_titles,
+             COALESCE((
+               SELECT json_agg(di) FROM (
+                 SELECT TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, COUNT(*)::text AS c
+                 FROM inquiries
+                 WHERE institution_id = $1 AND created_at >= NOW() - ($2::text || ' days')::interval
+                 GROUP BY day
+               ) di
+             ), '[]'::json) AS daily_inq,
+             COALESCE((
+               SELECT json_agg(dc) FROM (
+                 SELECT TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+                        COUNT(*)::text AS total,
+                        SUM(CASE WHEN escalated = FALSE THEN 1 ELSE 0 END)::text AS resolved
+                 FROM conversations
+                 WHERE institution_id = $1 AND created_at >= NOW() - ($2::text || ' days')::interval
+                 GROUP BY day
+               ) dc
+             ), '[]'::json) AS daily_conv`,
+          [instId, String(rangeDays)]
+        );
+        return result.rows[0];
       },
       { institutionId: instId }
     );
 
-    const { inquiries, convCounts, popularQuestions, recentAudit, recentNotifs, docCount, convTitles } = data;
+    const inquiries = row?.inquiries || [];
     const totalInquiries = inquiries.length;
     const newCount = inquiries.filter((i) => i.status === 'New').length;
     const contactedCount = inquiries.filter((i) => i.status === 'Contacted').length;
@@ -146,16 +132,17 @@ router.get(
     const appliedCount = inquiries.filter((i) => i.status === 'Applied').length;
     const enrolledCount = inquiries.filter((i) => i.status === 'Enrolled').length;
 
-    const activeChats = Number(convCounts?.total || 0);
-    const resolvedChats = Number(convCounts?.resolved || 0);
+    const activeChats = Number(row?.conv_total || 0);
+    const resolvedChats = Number(row?.conv_resolved || 0);
+    const escalations = Math.max(0, activeChats - resolvedChats);
     const aiResolutionRate = activeChats > 0 ? Math.round((resolvedChats / activeChats) * 100) : 100;
     const conversionRate = totalInquiries > 0 ? Math.round(((appliedCount + enrolledCount) / totalInquiries) * 100) : 0;
 
     let admissionsCount = 0;
     let generalCount = 0;
     let otherCount = 0;
-    for (const row of convTitles) {
-      const t = row.title.toLowerCase();
+    for (const title of row?.conv_titles || []) {
+      const t = String(title || '').toLowerCase();
       if (t.includes('admis') || t.includes('fee') || t.includes('scholar') || t.includes('apply')) admissionsCount++;
       else if (t.includes('course') || t.includes('hostel') || t.includes('calendar')) generalCount++;
       else otherCount++;
@@ -164,6 +151,12 @@ router.get(
     const admPct = Math.round((admissionsCount / totalUsageCats) * 100);
     const genPct = Math.round((generalCount / totalUsageCats) * 100);
 
+    const recentNotifs = (row?.recent_notifs || []).map(serializeRecordWithDemo);
+    const recentAudit = (row?.recent_audit || []).map(serializeRecordWithDemo);
+    const popularQuestions = (row?.popular_questions || []).map((r) =>
+      serializeRecordWithDemo(r as unknown as Record<string, unknown>)
+    );
+
     return res.json({
       kpis: {
         totalInquiries,
@@ -171,10 +164,10 @@ router.get(
         activeChats,
         conversionRate,
         aiResolutionRate,
-        indexedDocs: docCount,
+        indexedDocs: Number(row?.doc_count || 0),
         hasDemoData: inquiries.some((i) => i.is_demo === true),
       },
-      inquirySeries: await buildInquirySeries(instId, rangeDays),
+      inquirySeries: formatInquirySeries(rangeDays, activeChats, escalations, row?.daily_inq || [], row?.daily_conv || []),
       funnel: {
         total: totalInquiries,
         engaged: totalInquiries - newCount,
@@ -214,41 +207,52 @@ router.get(
     const source = typeof req.query.source === 'string' ? req.query.source : 'All';
 
     const params: string[] = [instId];
-    let sql = 'SELECT * FROM inquiries WHERE institution_id = $1';
+    let filterSql = 'institution_id = $1';
 
     if (status && status !== 'All') {
       params.push(status);
-      sql += ` AND status = $${params.length}`;
+      filterSql += ` AND status = $${params.length}`;
     }
     if (source && source !== 'All') {
       params.push(source);
-      sql += ` AND source = $${params.length}`;
+      filterSql += ` AND source = $${params.length}`;
     }
     if (search) {
       params.push(`%${search}%`);
       const idx = params.length;
-      sql += ` AND (LOWER(student_name) LIKE $${idx} OR LOWER(email) LIKE $${idx} OR LOWER(course_interest) LIKE $${idx})`;
+      filterSql += ` AND (LOWER(student_name) LIKE $${idx} OR LOWER(email) LIKE $${idx} OR LOWER(course_interest) LIKE $${idx})`;
     }
-    sql += ' ORDER BY created_at DESC';
 
-    const { rows, allInq } = await withClient(
+    const row = await withClient(
       async (client) => {
-        const [r1, r2] = await Promise.all([
-          client.query<Record<string, unknown>>(sql, params),
-          client.query<{ status: string }>('SELECT status FROM inquiries WHERE institution_id = $1', [instId]),
-        ]);
-        return { rows: r1.rows.map(serializeRecordWithDemo), allInq: r2.rows };
+        const result = await client.query<{
+          filtered: Array<Record<string, unknown>>;
+          statuses: string[];
+        }>(
+          `SELECT
+             COALESCE((
+               SELECT json_agg(r ORDER BY r.created_at DESC)
+               FROM (SELECT * FROM inquiries WHERE ${filterSql}) r
+             ), '[]'::json) AS filtered,
+             COALESCE((
+               SELECT json_agg(status) FROM inquiries WHERE institution_id = $1
+             ), '[]'::json) AS statuses`,
+          params
+        );
+        return result.rows[0];
       },
       { institutionId: instId }
     );
 
+    const rows = (row?.filtered || []).map(serializeRecordWithDemo);
+    const allStatuses = row?.statuses || [];
     const counts = {
-      All: allInq.length,
-      New: allInq.filter((r) => r.status === 'New').length,
-      Contacted: allInq.filter((r) => r.status === 'Contacted').length,
-      Interested: allInq.filter((r) => r.status === 'Interested').length,
-      Applied: allInq.filter((r) => r.status === 'Applied').length,
-      Enrolled: allInq.filter((r) => r.status === 'Enrolled').length,
+      All: allStatuses.length,
+      New: allStatuses.filter((s) => s === 'New').length,
+      Contacted: allStatuses.filter((s) => s === 'Contacted').length,
+      Interested: allStatuses.filter((s) => s === 'Interested').length,
+      Applied: allStatuses.filter((s) => s === 'Applied').length,
+      Enrolled: allStatuses.filter((s) => s === 'Enrolled').length,
     };
 
     return res.json({ inquiries: rows, counts });
@@ -815,74 +819,88 @@ router.get(
     const instId = req.auth!.institutionId;
     const days = Math.min(90, Math.max(7, Number(req.query.days) || 30));
 
-    const data = await withClient(
+    // Single round-trip query replaces 11 sequential queries across 2 transactions
+    const row = await withClient(
       async (client) => {
-        const [inqRes, convRes, msgRes, usageRes, titleRes, prevPeriodRes] = await Promise.all([
-          client.query<{ status: string; source: string; course_interest: string }>(
-            'SELECT status, source, course_interest FROM inquiries WHERE institution_id = $1',
-            [instId]
-          ),
-          client.query<{ total: string; escalations: string }>(
-            `SELECT COUNT(*)::text AS total,
-                    COALESCE(SUM(CASE WHEN escalated = TRUE THEN 1 ELSE 0 END), 0)::text AS escalations
-             FROM conversations WHERE institution_id = $1`,
-            [instId]
-          ),
-          client.query<{ c: string }>(
-            "SELECT COUNT(*)::text AS c FROM messages WHERE institution_id = $1 AND role = 'assistant'",
-            [instId]
-          ),
-          client.query<{ requests: string; avg_latency_ms: string; total_tokens: string; estimated_cost_usd: string }>(
-            `SELECT COUNT(*)::text AS requests,
-                    COALESCE(AVG(latency_ms), 950)::text AS avg_latency_ms,
-                    COALESCE(SUM(prompt_tokens + completion_tokens), 0)::text AS total_tokens,
-                    COALESCE(SUM(estimated_cost_usd), 0)::text AS estimated_cost_usd
-             FROM ai_usage_logs WHERE institution_id = $1`,
-            [instId]
-          ),
-          client.query<{ title: string }>('SELECT title FROM conversations WHERE institution_id = $1', [instId]),
-          client.query<{
-            curr_inq: string;
-            prev_inq: string;
-            curr_conv: string;
-            prev_conv: string;
-          }>(
-            `SELECT
-              (SELECT COUNT(*)::text FROM inquiries WHERE institution_id = $1 AND created_at >= NOW() - ($2::text || ' days')::interval) AS curr_inq,
-              (SELECT COUNT(*)::text FROM inquiries WHERE institution_id = $1 AND created_at < NOW() - ($2::text || ' days')::interval AND created_at >= NOW() - ($3::text || ' days')::interval) AS prev_inq,
-              (SELECT COUNT(*)::text FROM conversations WHERE institution_id = $1 AND created_at >= NOW() - ($2::text || ' days')::interval) AS curr_conv,
-              (SELECT COUNT(*)::text FROM conversations WHERE institution_id = $1 AND created_at < NOW() - ($2::text || ' days')::interval AND created_at >= NOW() - ($3::text || ' days')::interval) AS prev_conv`,
-            [instId, String(days), String(days * 2)]
-          ),
-        ]);
-
-        const pp = prevPeriodRes.rows[0];
-        return {
-          inquiries: inqRes.rows,
-          convStats: {
-            total: Number(convRes.rows[0]?.total || 0),
-            escalations: Number(convRes.rows[0]?.escalations || 0),
-          },
-          msgCount: Number(msgRes.rows[0]?.c || 0),
-          usageStats: {
-            requests: Number(usageRes.rows[0]?.requests || 0),
-            avg_latency_ms: Number(usageRes.rows[0]?.avg_latency_ms || 950),
-            total_tokens: Number(usageRes.rows[0]?.total_tokens || 0),
-            estimated_cost_usd: Number(usageRes.rows[0]?.estimated_cost_usd || 0),
-          },
-          convRows: titleRes.rows,
-          period: {
-            currInq: Number(pp?.curr_inq || 0),
-            prevInq: Number(pp?.prev_inq || 0),
-            currConv: Number(pp?.curr_conv || 0),
-            prevConv: Number(pp?.prev_conv || 0),
-          },
-        };
+        const result = await client.query<{
+          inquiries: Array<{ status: string; source: string; course_interest: string }>;
+          conv_total: string;
+          conv_escalations: string;
+          msg_count: string;
+          usage_requests: string;
+          usage_avg_latency_ms: string;
+          usage_total_tokens: string;
+          usage_estimated_cost_usd: string;
+          conv_titles: string[];
+          curr_inq: string;
+          prev_inq: string;
+          curr_conv: string;
+          prev_conv: string;
+          daily_inq: Array<{ day: string; c: string }>;
+          daily_conv: Array<{ day: string; total: string; resolved: string }>;
+        }>(
+          `SELECT
+             COALESCE((
+               SELECT json_agg(json_build_object('status', status, 'source', source, 'course_interest', course_interest))
+               FROM inquiries WHERE institution_id = $1
+             ), '[]'::json) AS inquiries,
+             (SELECT COUNT(*)::text FROM conversations WHERE institution_id = $1) AS conv_total,
+             COALESCE((SELECT SUM(CASE WHEN escalated = TRUE THEN 1 ELSE 0 END)::text FROM conversations WHERE institution_id = $1), '0') AS conv_escalations,
+             (SELECT COUNT(*)::text FROM messages WHERE institution_id = $1 AND role = 'assistant') AS msg_count,
+             (SELECT COUNT(*)::text FROM ai_usage_logs WHERE institution_id = $1) AS usage_requests,
+             COALESCE((SELECT AVG(latency_ms)::text FROM ai_usage_logs WHERE institution_id = $1), '950') AS usage_avg_latency_ms,
+             COALESCE((SELECT SUM(prompt_tokens + completion_tokens)::text FROM ai_usage_logs WHERE institution_id = $1), '0') AS usage_total_tokens,
+             COALESCE((SELECT SUM(estimated_cost_usd)::text FROM ai_usage_logs WHERE institution_id = $1), '0') AS usage_estimated_cost_usd,
+             COALESCE((SELECT json_agg(title) FROM conversations WHERE institution_id = $1), '[]'::json) AS conv_titles,
+             (SELECT COUNT(*)::text FROM inquiries WHERE institution_id = $1 AND created_at >= NOW() - ($2::text || ' days')::interval) AS curr_inq,
+             (SELECT COUNT(*)::text FROM inquiries WHERE institution_id = $1 AND created_at < NOW() - ($2::text || ' days')::interval AND created_at >= NOW() - ($3::text || ' days')::interval) AS prev_inq,
+             (SELECT COUNT(*)::text FROM conversations WHERE institution_id = $1 AND created_at >= NOW() - ($2::text || ' days')::interval) AS curr_conv,
+             (SELECT COUNT(*)::text FROM conversations WHERE institution_id = $1 AND created_at < NOW() - ($2::text || ' days')::interval AND created_at >= NOW() - ($3::text || ' days')::interval) AS prev_conv,
+             COALESCE((
+               SELECT json_agg(di) FROM (
+                 SELECT TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, COUNT(*)::text AS c
+                 FROM inquiries
+                 WHERE institution_id = $1 AND created_at >= NOW() - ($2::text || ' days')::interval
+                 GROUP BY day
+               ) di
+             ), '[]'::json) AS daily_inq,
+             COALESCE((
+               SELECT json_agg(dc) FROM (
+                 SELECT TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+                        COUNT(*)::text AS total,
+                        SUM(CASE WHEN escalated = FALSE THEN 1 ELSE 0 END)::text AS resolved
+                 FROM conversations
+                 WHERE institution_id = $1 AND created_at >= NOW() - ($2::text || ' days')::interval
+                 GROUP BY day
+               ) dc
+             ), '[]'::json) AS daily_conv`,
+          [instId, String(days), String(days * 2)]
+        );
+        return result.rows[0];
       },
       { institutionId: instId }
     );
 
-    const { inquiries, convStats, msgCount, usageStats, convRows, period } = data;
+    const inquiries = row?.inquiries || [];
+    const convStats = {
+      total: Number(row?.conv_total || 0),
+      escalations: Number(row?.conv_escalations || 0),
+    };
+    const msgCount = Number(row?.msg_count || 0);
+    const usageStats = {
+      requests: Number(row?.usage_requests || 0),
+      avg_latency_ms: Number(row?.usage_avg_latency_ms || 950),
+      total_tokens: Number(row?.usage_total_tokens || 0),
+      estimated_cost_usd: Number(row?.usage_estimated_cost_usd || 0),
+    };
+    const convTitles = row?.conv_titles || [];
+    const period = {
+      currInq: Number(row?.curr_inq || 0),
+      prevInq: Number(row?.prev_inq || 0),
+      currConv: Number(row?.curr_conv || 0),
+      prevConv: Number(row?.prev_conv || 0),
+    };
+
     const totalInq = inquiries.length;
     const contactedOrAbove = inquiries.filter((i) => ['Contacted', 'Interested', 'Applied', 'Enrolled'].includes(i.status)).length;
     const interestedOrAbove = inquiries.filter((i) => ['Interested', 'Applied', 'Enrolled'].includes(i.status)).length;
@@ -899,8 +917,8 @@ router.get(
     };
 
     const sourceMap: Record<string, number> = {};
-    for (const row of inquiries) {
-      const src = row.source || 'Website';
+    for (const r of inquiries) {
+      const src = r.source || 'Website';
       sourceMap[src] = (sourceMap[src] || 0) + 1;
     }
     const sourcePalette = ['#4E46B4', '#B7F357', '#8B7CF6', '#E5DC94', '#777B78'];
@@ -914,10 +932,10 @@ router.get(
       }));
 
     const topicCounts: Record<string, number> = {};
-    for (const c of convRows) {
-      topicCounts[c.title] = (topicCounts[c.title] || 0) + 1;
+    for (const title of convTitles) {
+      topicCounts[title] = (topicCounts[title] || 0) + 1;
     }
-    const totalTopics = Math.max(1, convRows.length);
+    const totalTopics = Math.max(1, convTitles.length);
     const topTopics = Object.entries(topicCounts)
       .sort((a, b) => b[1] - a[1])
       .slice(0, 5)
@@ -963,7 +981,7 @@ router.get(
         currConversations: period.currConv,
         prevConversations: period.prevConv,
       },
-      series: await buildInquirySeries(instId, days),
+      series: formatInquirySeries(days, convStats.total, convStats.escalations, row?.daily_inq || [], row?.daily_conv || []),
       sources,
       funnel: [
         { stage: 'New Inquiries', count: totalInq, percent: 100 },
@@ -1072,38 +1090,44 @@ router.get(
     const pattern = `%${q}%`;
     const result = await withClient(
       async (client) => {
-        const [inqRes, docRes, wfRes, convRes] = await Promise.all([
-          client.query(
-            `SELECT id, student_name, email, course_interest, status FROM inquiries
-             WHERE institution_id = $1 AND (LOWER(student_name) LIKE $2 OR LOWER(course_interest) LIKE $2 OR LOWER(email) LIKE $2)
-             LIMIT 5`,
-            [instId, pattern]
-          ),
-          client.query(
-            `SELECT id, title, category, status FROM knowledge_sources
-             WHERE institution_id = $1 AND (LOWER(title) LIKE $2 OR LOWER(category) LIKE $2)
-             LIMIT 5`,
-            [instId, pattern]
-          ),
-          client.query(
-            `SELECT id, name, status, trigger_type FROM workflows
-             WHERE institution_id = $1 AND (LOWER(name) LIKE $2 OR LOWER(description) LIKE $2)
-             LIMIT 5`,
-            [instId, pattern]
-          ),
-          client.query(
-            `SELECT id, title, channel FROM conversations
-             WHERE institution_id = $1 AND LOWER(title) LIKE $2
-             LIMIT 5`,
-            [instId, pattern]
-          ),
-        ]);
-        return {
-          inquiries: inqRes.rows,
-          documents: docRes.rows,
-          workflows: wfRes.rows,
-          conversations: convRes.rows,
-        };
+        const resSearch = await client.query<{
+          inquiries: Array<Record<string, unknown>>;
+          documents: Array<Record<string, unknown>>;
+          workflows: Array<Record<string, unknown>>;
+          conversations: Array<Record<string, unknown>>;
+        }>(
+          `SELECT
+             COALESCE((
+               SELECT json_agg(r) FROM (
+                 SELECT id, student_name, email, course_interest, status FROM inquiries
+                 WHERE institution_id = $1 AND (LOWER(student_name) LIKE $2 OR LOWER(course_interest) LIKE $2 OR LOWER(email) LIKE $2)
+                 LIMIT 5
+               ) r
+             ), '[]'::json) AS inquiries,
+             COALESCE((
+               SELECT json_agg(r) FROM (
+                 SELECT id, title, category, status FROM knowledge_sources
+                 WHERE institution_id = $1 AND (LOWER(title) LIKE $2 OR LOWER(category) LIKE $2)
+                 LIMIT 5
+               ) r
+             ), '[]'::json) AS documents,
+             COALESCE((
+               SELECT json_agg(r) FROM (
+                 SELECT id, name, status, trigger_type FROM workflows
+                 WHERE institution_id = $1 AND (LOWER(name) LIKE $2 OR LOWER(description) LIKE $2)
+                 LIMIT 5
+               ) r
+             ), '[]'::json) AS workflows,
+             COALESCE((
+               SELECT json_agg(r) FROM (
+                 SELECT id, title, channel FROM conversations
+                 WHERE institution_id = $1 AND LOWER(title) LIKE $2
+                 LIMIT 5
+               ) r
+             ), '[]'::json) AS conversations`,
+          [instId, pattern]
+        );
+        return resSearch.rows[0] || { inquiries: [], documents: [], workflows: [], conversations: [] };
       },
       { institutionId: instId }
     );

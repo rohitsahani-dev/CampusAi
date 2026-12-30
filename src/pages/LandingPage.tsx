@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { BrandLogo, Button, Card } from '../components/ui/Primitives';
+import { EditorialImage } from '../components/ui/EditorialImage';
 import { apiRequest } from '../services/api';
 import type { AppRoute } from '../types';
 
@@ -383,7 +384,7 @@ export function LandingPage({
       </section>
 
       {/* How It Works */}
-      <section id="how-it-works" className="relative z-10 max-w-[1280px] mx-auto px-5 lg:px-8 py-14 border-t border-[#E9EAE6] dark:border-[#2A2C29]">
+      <section id="how-it-works" className="cv-auto relative z-10 max-w-[1280px] mx-auto px-5 lg:px-8 py-14 border-t border-[#E9EAE6] dark:border-[#2A2C29]">
         <div className="grid lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-3">
             <span className="inline-block text-[11px] font-semibold uppercase tracking-wide px-2.5 py-1 rounded-md bg-[#EEFBD7] dark:bg-[#263315] text-[#3F6212] dark:text-[#B7F357] mb-3">
@@ -411,20 +412,20 @@ export function LandingPage({
           </div>
 
           <div className="lg:col-span-4">
-            <div className="relative rounded-2xl overflow-hidden border border-[#262A2D] bg-[#131517] text-white min-h-[220px] flex flex-col justify-end">
+            <div className="group relative rounded-2xl overflow-hidden border border-[#262A2D] bg-[#131517] text-white min-h-[240px] flex flex-col justify-end">
               <img
                 src="/src/assets/images/landing_library_collaboration_1798378730214.jpg"
                 alt="Higher education students collaborating with laptops in a modern library"
                 referrerPolicy="no-referrer"
                 loading="lazy"
-                className="absolute inset-0 w-full h-full object-cover opacity-50"
+                className="absolute inset-0 w-full h-full object-cover opacity-60 transition-transform duration-500 ease-out group-hover:scale-[1.03] motion-reduce:transform-none"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#0B0C0D] via-[#0B0C0D]/75 to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0B0C0D] via-[#0B0C0D]/72 to-[#0B0C0D]/15" />
               <div className="relative z-10 p-6 space-y-3">
                 <h3 className="font-display text-lg font-bold leading-snug">
                   Make your institution ready for the future.
                 </h3>
-                <p className="text-xs text-[#C5C9C6]">
+                <p className="text-xs text-[#D4D8D5]">
                   Launch your college’s isolated AI workspace in under two minutes.
                 </p>
                 <Button variant="lime" size="md" onClick={() => onNavigate('signup')} className="rounded-full">
@@ -436,8 +437,103 @@ export function LandingPage({
         </div>
       </section>
 
+      {/* Campus & Learning Spaces Editorial Gallery */}
+      <section className="cv-auto relative z-10 max-w-[1280px] mx-auto px-5 lg:px-8 py-14 border-t border-[#E3E6E1] dark:border-[#262A2D]">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 mb-8">
+          <div className="max-w-2xl">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#4D7C0F] dark:text-[#B7F357] mb-1.5">
+              Modern Education
+            </p>
+            <h2 className="font-display text-2xl lg:text-3xl font-bold tracking-tight text-balance">
+              Built for every space across campus
+            </h2>
+            <p className="text-sm text-[#626764] dark:text-[#98A09C] mt-1.5 leading-relaxed">
+              From admissions advising offices and lecture halls to research libraries and computer labs, CAMPUS AI keeps staff and students aligned.
+            </p>
+          </div>
+          <p className="text-[11px] text-[#626764] dark:text-[#98A09C] shrink-0">
+            Illustrative higher-education photography
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Featured Wide Campus Courtyard */}
+          <figure className="group lg:col-span-7 relative rounded-2xl overflow-hidden border border-[#E3E6E1] dark:border-[#262A2D] bg-[#131517] min-h-[260px] lg:min-h-[360px]">
+            <EditorialImage
+              src="/src/assets/images/campus_courtyard_life_1798605519617.jpg"
+              alt="Students walking across a modern university courtyard at golden hour"
+              className="absolute inset-0 w-full h-full"
+              imgClassName="group-hover:scale-[1.03]"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0B0C0D]/90 via-[#0B0C0D]/30 to-transparent pointer-events-none" />
+            <figcaption className="relative z-10 h-full flex flex-col justify-end p-5 sm:p-6">
+              <p className="text-[11px] font-medium text-[#B7F357] tracking-wide mb-1">
+                Student Life · Public Portal
+              </p>
+              <h3 className="font-display text-lg sm:text-xl font-bold text-white leading-snug">
+                Always-on answers for prospective students
+              </h3>
+              <p className="text-xs text-[#D4D8D5] mt-1 max-w-md">
+                Give applicants clear program, scholarship, and intake guidance the moment they discover your institution.
+              </p>
+            </figcaption>
+          </figure>
+
+          {/* Supporting 2x2 Editorial Grid */}
+          <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {[
+              {
+                src: '/src/assets/images/university_library_interior_1798605518639.jpg',
+                alt: 'Modern university library reading room with students researching',
+                eyebrow: 'Knowledge Base',
+                title: 'Verified Handbooks',
+              },
+              {
+                src: '/src/assets/images/campus_lecture_hall_1798605517424.jpg',
+                alt: 'University lecture hall with warm oak seating and natural daylight',
+                eyebrow: 'Academics',
+                title: 'Cohort Pipeline',
+              },
+              {
+                src: '/src/assets/images/computer_science_lab_1798605517324.jpg',
+                alt: 'University computer science and technology lab with students working',
+                eyebrow: 'Analytics',
+                title: 'Real-Time Insights',
+              },
+              {
+                src: '/src/assets/images/faculty_mentoring_students_1798605518245.jpg',
+                alt: 'Faculty advisor mentoring two university students at a seminar table',
+                eyebrow: 'Team & RBAC',
+                title: 'Faculty Collaboration',
+              },
+            ].map((item) => (
+              <figure
+                key={item.title}
+                className="group relative rounded-2xl overflow-hidden border border-[#E3E6E1] dark:border-[#262A2D] bg-[#131517] aspect-[4/3] sm:aspect-auto sm:min-h-[172px]"
+              >
+                <EditorialImage
+                  src={item.src}
+                  alt={item.alt}
+                  className="absolute inset-0 w-full h-full"
+                  imgClassName="group-hover:scale-[1.04]"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0B0C0D]/88 via-[#0B0C0D]/28 to-transparent pointer-events-none" />
+                <figcaption className="relative z-10 h-full flex flex-col justify-end p-4">
+                  <p className="text-[10px] font-medium text-[#C5C9C6] tracking-wide">
+                    {item.eyebrow}
+                  </p>
+                  <p className="font-display text-sm font-bold text-white leading-tight mt-0.5">
+                    {item.title}
+                  </p>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* Pricing */}
-      <section id="pricing" className="relative z-10 max-w-[1280px] mx-auto px-5 lg:px-8 py-14 border-t border-[#E9EAE6] dark:border-[#2A2C29]">
+      <section id="pricing" className="cv-auto relative z-10 max-w-[1280px] mx-auto px-5 lg:px-8 py-14 border-t border-[#E9EAE6] dark:border-[#2A2C29]">
         <div className="mb-8">
           <h2 className="font-display text-2xl lg:text-3xl font-bold tracking-tight">Transparent institutional pricing</h2>
           <p className="text-sm text-[#777B78] dark:text-[#9CA09C] mt-1">
@@ -510,7 +606,7 @@ export function LandingPage({
       </section>
 
       {/* FAQ + Contact */}
-      <section id="faq" className="relative z-10 max-w-[1280px] mx-auto px-5 lg:px-8 py-14 border-t border-[#E9EAE6] dark:border-[#2A2C29]">
+      <section id="faq" className="cv-auto relative z-10 max-w-[1280px] mx-auto px-5 lg:px-8 py-14 border-t border-[#E9EAE6] dark:border-[#2A2C29]">
         <div className="grid lg:grid-cols-12 gap-10">
           <div className="lg:col-span-6 space-y-3">
             <h2 className="font-display text-2xl font-bold tracking-tight mb-4">Frequently asked questions</h2>

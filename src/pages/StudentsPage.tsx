@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Search, LayoutGrid, List, GraduationCap, Pencil, Trash2 } from 'lucide-react';
 import { Button, Card, EmptyState, Modal, StatusText } from '../components/ui/Primitives';
+import { EditorialImage, PageHeroBanner } from '../components/ui/EditorialImage';
 import { apiRequest } from '../services/api';
 import type { Institution, StudentRecord } from '../types';
 
@@ -157,41 +158,40 @@ export function StudentsPage({ institution }: { institution: Institution }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <p className="text-xs text-[#777B78] mb-0.5">Dashboard / Students</p>
-          <h1 className="font-display text-2xl font-bold tracking-tight">Students & Admission Pipeline</h1>
-          <p className="text-xs text-[#777B78] mt-0.5">
-            Track prospective applicants across admission stages at {institution.name}.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div className="flex items-center p-1 rounded-lg border border-[#E9EAE6] dark:border-[#2A2C29] bg-white dark:bg-[#171817]">
-            <button
-              type="button"
-              onClick={() => setViewMode('pipeline')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer ${
-                viewMode === 'pipeline' ? 'bg-[#EEFBD7] dark:bg-[#263315] text-[#171817] dark:text-[#F5F6F3]' : 'text-[#777B78]'
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" /> Pipeline
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('table')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer ${
-                viewMode === 'table' ? 'bg-[#EEFBD7] dark:bg-[#263315] text-[#171817] dark:text-[#F5F6F3]' : 'text-[#777B78]'
-              }`}
-            >
-              <List className="w-3.5 h-3.5" /> Directory
-            </button>
-          </div>
-          <Button variant="primary" size="sm" onClick={() => setAddOpen(true)}>
-            <Plus className="w-4 h-4" /> Add Student
-          </Button>
-        </div>
-      </div>
+      <PageHeroBanner
+        imageSrc="/src/assets/images/campus_lecture_hall_1798605517424.jpg"
+        imageAlt="Modern university lecture hall with warm oak desks and natural daylight"
+        breadcrumb="Dashboard / Students"
+        title="Students & Admission Pipeline"
+        subtitle={`Track prospective applicants across admission stages at ${institution.name}.`}
+        actions={
+          <>
+            <div className="flex items-center p-1 rounded-lg border border-white/15 bg-[#131517]/90">
+              <button
+                type="button"
+                onClick={() => setViewMode('pipeline')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                  viewMode === 'pipeline' ? 'bg-[#B7F357] text-[#141615] font-semibold' : 'text-[#D4D8D5] hover:text-white'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" /> Pipeline
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                  viewMode === 'table' ? 'bg-[#B7F357] text-[#141615] font-semibold' : 'text-[#D4D8D5] hover:text-white'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" /> Directory
+              </button>
+            </div>
+            <Button variant="lime" size="sm" onClick={() => setAddOpen(true)}>
+              <Plus className="w-4 h-4" /> Add Student
+            </Button>
+          </>
+        }
+      />
 
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex items-center gap-1 p-1 rounded-xl bg-white dark:bg-[#171817] border border-[#E9EAE6] dark:border-[#2A2C29] overflow-x-auto">
@@ -240,7 +240,15 @@ export function StudentsPage({ institution }: { institution: Institution }) {
       {loading ? (
         <div className="p-10 text-center text-xs text-[#777B78]">Loading students...</div>
       ) : visibleStudents.length === 0 ? (
-        <Card>
+        <Card className="overflow-hidden">
+          <div className="max-w-md mx-auto pt-6 px-6">
+            <EditorialImage
+              src="/src/assets/images/campus_lecture_hall_1798605517424.jpg"
+              alt="University students inside a modern lecture hall"
+              className="aspect-[16/9] w-full rounded-xl border border-[#E3E6E1] dark:border-[#262A2D]"
+              caption="Illustrative scene"
+            />
+          </div>
           <EmptyState
             icon={<GraduationCap className="w-5 h-5" />}
             title="No students found"

@@ -16,6 +16,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import { Button, Card, EmptyState, KpiCard, Modal, StatusText } from '../components/ui/Primitives';
+import { EditorialImage, PageHeroBanner } from '../components/ui/EditorialImage';
 import { apiRequest } from '../services/api';
 import type { DocumentChunk, Institution, KnowledgeSource } from '../types';
 import { formatBytes, formatRelativeTime } from '../utils/format';
@@ -289,40 +290,38 @@ export function KnowledgeBasePage({
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <p className="text-xs text-[#777B78] mb-0.5">Dashboard / Knowledge Base</p>
-          <h1 className="font-display text-2xl font-bold tracking-tight">Knowledge Base</h1>
-          <p className="text-xs text-[#777B78] mt-0.5">
-            Manage {institution.name}’s verified institutional documents and power grounded AI answers.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" size="sm" onClick={() => setCatModalOpen(true)}>
-            <FolderOpen className="w-3.5 h-3.5" />
-            Manage Categories
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploading}
-          >
-            <Plus className="w-4 h-4" />
-            {uploading ? 'Indexing...' : 'Upload Documents'}
-          </Button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            accept=".pdf,.txt,.md,.csv,.json,.docx"
-            className="hidden"
-            onChange={(e) => handleUploadFiles(e.target.files)}
-          />
-        </div>
-      </div>
+      <PageHeroBanner
+        imageSrc="/src/assets/images/university_library_interior_1798605518639.jpg"
+        imageAlt="Modern university library reading room with walnut bookshelves and natural light"
+        breadcrumb="Dashboard / Knowledge Base"
+        title="Knowledge Base"
+        subtitle={`Manage ${institution.name}’s verified institutional documents and power grounded AI answers.`}
+        actions={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setCatModalOpen(true)}>
+              <FolderOpen className="w-3.5 h-3.5" />
+              Manage Categories
+            </Button>
+            <Button
+              variant="lime"
+              size="sm"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading}
+            >
+              <Plus className="w-4 h-4" />
+              {uploading ? 'Indexing...' : 'Upload Documents'}
+            </Button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept=".pdf,.txt,.md,.csv,.json,.docx"
+              className="hidden"
+              onChange={(e) => handleUploadFiles(e.target.files)}
+            />
+          </>
+        }
+      />
 
       {/* 4 KPI Cards */}
       <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -453,12 +452,22 @@ export function KnowledgeBasePage({
           {loading ? (
             <div className="p-8 text-center text-xs text-[#777B78]">Loading knowledge sources...</div>
           ) : sources.length === 0 ? (
-            <EmptyState
-              icon={<FileText className="w-5 h-5" />}
-              title="No documents found"
-              description="Upload your institution's admission handbook, fee schedule, or academic calendar to enable grounded AI replies."
-              action={<Button size="sm" onClick={() => fileInputRef.current?.click()}>Upload Document</Button>}
-            />
+            <div className="pt-6 px-6">
+              <div className="max-w-sm mx-auto">
+                <EditorialImage
+                  src="/src/assets/images/university_library_interior_1798605518639.jpg"
+                  alt="University library reading room"
+                  className="aspect-[16/9] w-full rounded-xl border border-[#E3E6E1] dark:border-[#262A2D]"
+                  caption="Illustrative scene"
+                />
+              </div>
+              <EmptyState
+                icon={<FileText className="w-5 h-5" />}
+                title="No documents found"
+                description="Upload your institution's admission handbook, fee schedule, or academic calendar to enable grounded AI replies."
+                action={<Button size="sm" onClick={() => fileInputRef.current?.click()}>Upload Document</Button>}
+              />
+            </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">

@@ -1,4 +1,5 @@
 import express from 'express';
+import zlib from 'node:zlib';
 import { checkDatabaseHealth, isDatabaseConfigured, query } from './db.ts';
 import { getPoolStats } from './pg.ts';
 import { getAiRuntimeStats } from './ai.ts';
@@ -48,6 +49,47 @@ export function createExpressApp(): CreateAppResult {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
+  });
+
+  // Lightweight gzip compression for JSON/JS/CSS/HTML/SVG responses (strictly skips SSE streaming)
+  app.use((req, res, next) => {
+    const acceptEncoding = String(req.headers['accept-encoding'] || '');
+    if (!acceptEncoding.includes('gzip') || req.method === 'HEAD') return next();
+    if (String(req.headers.accept || '').includes('text/event-stream')) return next();
+
+    const origSend = res.send.bind(res);
+    res.send = function compressedSend(body: unknown) {
+      if (res.headersSent || res.getHeader('Content-Encoding')) {
+        return origSend(body as Parameters<typeof origSend>[0]);
+      }
+      const contentType = String(res.getHeader('Content-Type') || '');
+      const isCompressible =
+        /^(application\/json|application\/javascript|text\/|image\/svg\+xml)/i.test(contentType) &&
+        !contentType.includes('text/event-stream');
+      if (!isCompressible) {
+        return origSend(body as Parameters<typeof origSend>[0]);
+      }
+
+      const buf = typeof body === 'string'
+        ? Buffer.from(body, 'utf8')
+        : Buffer.isBuffer(body)
+          ? body
+          : null;
+
+      if (buf && buf.length >= 1024) {
+        try {
+          const zipped = zlib.gzipSync(buf, { level: 6 });
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Vary', 'Accept-Encoding');
+          res.removeHeader('Content-Length');
+          return origSend(zipped);
+        } catch {
+          return origSend(body as Parameters<typeof origSend>[0]);
+        }
+      }
+      return origSend(body as Parameters<typeof origSend>[0]);
+    };
+    return next();
   });
 
   app.use(express.json({ limit: '2mb' }));

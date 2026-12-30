@@ -118,71 +118,83 @@ function parseJsonArray(val: unknown): string[] {
 }
 
 async function getUserAuthBundle(userId: string, activeInstitutionId: string) {
-  const userRes = await query<{
-    id: string;
-    email: string;
-    full_name: string;
-    phone?: string;
-    avatar_url: string;
-    theme_preference?: string;
-    theme_onboarding_completed?: boolean;
-    preferences?: unknown;
-    is_demo: boolean;
-  }>(
-    `SELECT id, email, full_name, phone, avatar_url, theme_preference,
-            theme_onboarding_completed, preferences, is_demo
-     FROM users
-     WHERE id = $1`,
-    [userId]
-  );
-
-  const user = userRes.rows[0];
-  if (!user) return null;
-
-  const memRes = await withClient(
-    (client) =>
-      client.query<{
-        institution_id: string;
-        role_name: string;
-        department: string;
-        status: string;
-        institution_name: string;
-        institution_slug: string;
-        institution_type: string;
-        institution_logo_url: string;
+  const row = await withClient(
+    async (client) => {
+      const res = await client.query<{
+        id: string;
+        email: string;
+        full_name: string;
+        phone?: string;
+        avatar_url: string;
+        theme_preference?: string;
+        theme_onboarding_completed?: boolean;
+        preferences?: unknown;
+        is_demo: boolean;
+        memberships: Array<{
+          institution_id: string;
+          role_name: string;
+          department: string;
+          status: string;
+          institution_name: string;
+          institution_slug: string;
+          institution_type: string;
+          institution_logo_url: string;
+        }>;
       }>(
-        `SELECT m.institution_id, m.role_name, m.department, m.status,
-                i.name AS institution_name, i.slug AS institution_slug,
-                i.type AS institution_type, COALESCE(i.logo_url, '') AS institution_logo_url
-         FROM memberships m
-         JOIN institutions i ON i.id = m.institution_id
-         WHERE m.user_id = $1 AND m.status = 'Active'
-           ${user.is_demo ? 'AND i.is_demo = TRUE' : ''}
-         ORDER BY i.created_at ASC`,
+        `SELECT
+           u.id, u.email, u.full_name, u.phone, u.avatar_url, u.theme_preference,
+           u.theme_onboarding_completed, u.preferences, u.is_demo,
+           COALESCE(
+             (SELECT json_agg(m_row ORDER BY m_row.inst_created_at ASC)
+              FROM (
+                SELECT m.institution_id, m.role_name, m.department, m.status,
+                       i.name AS institution_name, i.slug AS institution_slug,
+                       i.type AS institution_type, COALESCE(i.logo_url, '') AS institution_logo_url,
+                       i.created_at AS inst_created_at
+                FROM memberships m
+                JOIN institutions i ON i.id = m.institution_id
+                WHERE m.user_id = u.id AND m.status = 'Active'
+                  AND (NOT u.is_demo OR i.is_demo = TRUE)
+              ) m_row),
+             '[]'::json
+           ) AS memberships
+         FROM users u
+         WHERE u.id = $1`,
         [userId]
-      ),
+      );
+      const user = res.rows[0];
+      if (!user) return null;
+      const memberships = Array.isArray(user.memberships) ? user.memberships : [];
+      if (memberships.length === 0) return null;
+
+      const activeMem = memberships.find((m) => m.institution_id === activeInstitutionId) || memberships[0];
+      // Set institution context on same client and fetch institution + role permissions in one query
+      await client.query("SELECT set_config('app.current_institution_id', $1, true)", [activeMem.institution_id]);
+      const instRoleRes = await client.query<{
+        institution: Record<string, unknown> | null;
+        permissions: unknown;
+      }>(
+        `SELECT
+           (SELECT to_jsonb(i) FROM institutions i WHERE i.id = $1) AS institution,
+           (SELECT r.permissions FROM roles r WHERE r.institution_id = $1 AND r.name = $2 LIMIT 1) AS permissions`,
+        [activeMem.institution_id, activeMem.role_name]
+      );
+      const ir = instRoleRes.rows[0];
+      return {
+        user,
+        memberships: memberships.map(({ inst_created_at: _c, ...rest }: Record<string, unknown>) => rest),
+        activeMem,
+        institution: ir?.institution || null,
+        rawPermissions: ir?.permissions,
+      };
+    },
     { userId }
   );
 
-  const memberships = memRes.rows;
-  if (memberships.length === 0) return null;
-
-  const activeMem = memberships.find((m) => m.institution_id === activeInstitutionId) || memberships[0];
-  const instRes = await query<Record<string, unknown>>(
-    'SELECT * FROM institutions WHERE id = $1',
-    [activeMem.institution_id]
-  );
-  const roleRes = await withClient(
-    (client) =>
-      client.query<{ permissions: unknown }>(
-        'SELECT permissions FROM roles WHERE institution_id = $1 AND name = $2',
-        [activeMem.institution_id, activeMem.role_name]
-      ),
-    { institutionId: activeMem.institution_id }
-  );
-
+  if (!row) return null;
+  const { user, memberships, activeMem, institution, rawPermissions } = row;
   const permissions = sanitizePermissionsForDemo(
-    parseJsonArray(roleRes.rows[0]?.permissions),
+    parseJsonArray(rawPermissions),
     Boolean(user.is_demo)
   );
 
@@ -198,7 +210,7 @@ async function getUserAuthBundle(userId: string, activeInstitutionId: string) {
       preferences: sanitizeUserPreferences(user.preferences),
       isDemo: Boolean(user.is_demo),
     },
-    activeInstitution: serializeInstitution(instRes.rows[0]),
+    activeInstitution: serializeInstitution(institution),
     memberships,
     roleName: activeMem.role_name,
     permissions,
